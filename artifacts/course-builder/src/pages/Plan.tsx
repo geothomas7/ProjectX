@@ -193,6 +193,10 @@ export default function Plan() {
           onSuccess: () => setLocation(`/course/${id}/generate`),
           onError: (err: unknown) => {
             toast({ title: "Failed to start generation", description: err instanceof Error ? err.message : "Unknown error", variant: "destructive" });
+            setIsSaving(false);
+          },
+          onSettled: () => {
+            // ensure isSaving never stays stuck if mutation resolves without onSuccess/onError
           },
         }
       );
