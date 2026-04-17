@@ -9,6 +9,9 @@ import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/component
 import { ChevronDown, Sparkles } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
 
+type AudienceLevel = "beginner" | "intermediate" | "advanced";
+type CourseLength = "quick" | "standard" | "comprehensive";
+
 const EXAMPLES = [
   "A compliance course on data privacy and GDPR for new engineering hires.",
   "Customer service de-escalation techniques for retail staff.",
@@ -21,8 +24,8 @@ export default function Create() {
   const planCourse = usePlanCourse();
 
   const [prompt, setPrompt] = useState("");
-  const [audienceLevel, setAudienceLevel] = useState<"beginner" | "intermediate" | "advanced">("beginner");
-  const [courseLength, setCourseLength] = useState<"quick" | "standard" | "comprehensive">("standard");
+  const [audienceLevel, setAudienceLevel] = useState<AudienceLevel>("beginner");
+  const [courseLength, setCourseLength] = useState<CourseLength>("standard");
   const [isOptionsOpen, setIsOptionsOpen] = useState(false);
 
   const handleSubmit = async () => {
@@ -37,8 +40,8 @@ export default function Create() {
         onSuccess: (data) => {
           setLocation(`/course/${data.courseId}/plan`);
         },
-        onError: (err: any) => {
-          toast({ title: "Failed to generate plan", description: err.message, variant: "destructive" });
+        onError: (err: unknown) => {
+          toast({ title: "Failed to generate plan", description: err instanceof Error ? err.message : "Unknown error", variant: "destructive" });
         }
       }
     );
@@ -91,7 +94,7 @@ export default function Create() {
               <div className="p-4 pt-0 border-t space-y-6">
                 <div className="space-y-3">
                   <Label className="text-base">Audience Level</Label>
-                  <RadioGroup value={audienceLevel} onValueChange={(v: any) => setAudienceLevel(v)} className="grid grid-cols-3 gap-4">
+                  <RadioGroup value={audienceLevel} onValueChange={(v) => setAudienceLevel(v as AudienceLevel)} className="grid grid-cols-3 gap-4">
                     {["beginner", "intermediate", "advanced"].map(level => (
                       <div key={level}>
                         <RadioGroupItem value={level} id={`level-${level}`} className="peer sr-only" />
@@ -108,7 +111,7 @@ export default function Create() {
 
                 <div className="space-y-3">
                   <Label className="text-base">Course Length</Label>
-                  <RadioGroup value={courseLength} onValueChange={(v: any) => setCourseLength(v)} className="grid grid-cols-3 gap-4">
+                  <RadioGroup value={courseLength} onValueChange={(v) => setCourseLength(v as CourseLength)} className="grid grid-cols-3 gap-4">
                     {[
                       { id: "quick", label: "Quick", desc: "~10 min" },
                       { id: "standard", label: "Standard", desc: "~25 min" },

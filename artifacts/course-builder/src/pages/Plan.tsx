@@ -1,119 +1,420 @@
-import { useGetCourse, useGenerateCourse } from "@workspace/api-client-react";
+import { useGetCourse, useGenerateCourse, useUpdateCourse, useUpdateModule, useDeleteModule, useCreateModule, useUpdatePage, useDeletePage, useCreatePage } from "@workspace/api-client-react";
 import { useLocation, useParams } from "wouter";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent } from "@/components/ui/card";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
+import { Textarea } from "@/components/ui/textarea";
 import { useToast } from "@/hooks/use-toast";
-import { Loader2 } from "lucide-react";
-import { useState } from "react";
+import { Loader2, Plus, Trash2, ChevronDown, ChevronRight } from "lucide-react";
+import { useState, useEffect } from "react";
+import { useQueryClient } from "@tanstack/react-query";
+import { getGetCourseQueryKey } from "@workspace/api-client-react";
+
+const TONES = [
+  { id: "professional", label: "Professional", desc: "Clear, formal, business-oriented" },
+  { id: "conversational", label: "Conversational", desc: "Friendly, approachable, natural" },
+  { id: "scenario_based", label: "Scenario-Based", desc: "Story-driven, real-world situations" },
+  { id: "technical", label: "Technical", desc: "Precise, detailed, expert-level" },
+] as const;
+
+type ToneId = (typeof TONES)[number]["id"];
+
+interface LocalModule {
+  id: string;
+  title: string;
+  pages: { id: string; title: string }[];
+  isNew?: boolean;
+  expanded?: boolean;
+}
 
 export default function Plan() {
   const params = useParams();
   const id = params.id!;
   const [, setLocation] = useLocation();
   const { toast } = useToast();
+  const queryClient = useQueryClient();
 
   const { data: course, isLoading } = useGetCourse(id);
   const generateCourse = useGenerateCourse();
+  const updateCourse = useUpdateCourse();
+  const updateModule = useUpdateModule();
+  const deleteModule = useDeleteModule();
+  const createModule = useCreateModule();
+  const updatePage = useUpdatePage();
+  const deletePage = useDeletePage();
+  const createPage = useCreatePage();
 
-  const [tone, setTone] = useState<"professional" | "conversational" | "scenario_based" | "technical">("professional");
+  const [title, setTitle] = useState("");
+  const [description, setDescription] = useState("");
+  const [outcomes, setOutcomes] = useState<string[]>([]);
+  const [modules, setModules] = useState<LocalModule[]>([]);
+  const [tone, setTone] = useState<ToneId>("professional");
+  const [isSaving, setIsSaving] = useState(false);
+  const [expandedModules, setExpandedModules] = useState<Set<string>>(new Set());
 
-  const handleApprove = () => {
-    generateCourse.mutate(
-      { id, data: { tone } },
-      {
-        onSuccess: () => {
-          setLocation(`/course/${id}/generate`);
+  useEffect(() => {
+    if (!course) return;
+    setTitle(course.title);
+    setDescription(course.description ?? "");
+    const brief = course.courseBrief as Record<string, unknown>;
+    const lo = Array.isArray(brief?.learningOutcomes) ? (brief.learningOutcomes as string[]) : [];
+    setOutcomes(lo);
+    const recommendedTone = typeof brief?.recommendedTone === "string" ? brief.recommendedTone as ToneId : "professional";
+    setTone(recommendedTone);
+    const mods: LocalModule[] = (course.modules ?? []).map(m => ({
+      id: m.id,
+      title: m.title,
+      pages: (m.pages ?? []).map(p => ({ id: p.id, title: p.title })),
+    }));
+    setModules(mods);
+    setExpandedModules(new Set(mods.map(m => m.id)));
+  }, [course]);
+
+  const addOutcome = () => setOutcomes(prev => [...prev, ""]);
+  const updateOutcome = (idx: number, val: string) =>
+    setOutcomes(prev => prev.map((o, i) => (i === idx ? val : o)));
+  const removeOutcome = (idx: number) =>
+    setOutcomes(prev => prev.filter((_, i) => i !== idx));
+
+  const toggleModule = (modId: string) =>
+    setExpandedModules(prev => {
+      const next = new Set(prev);
+      if (next.has(modId)) next.delete(modId); else next.add(modId);
+      return next;
+    });
+
+  const updateModuleTitle = (modId: string, val: string) =>
+    setModules(prev => prev.map(m => m.id === modId ? { ...m, title: val } : m));
+
+  const removeLocalModule = (modId: string) =>
+    setModules(prev => prev.filter(m => m.id !== modId));
+
+  const addLocalPage = (modId: string) =>
+    setModules(prev => prev.map(m =>
+      m.id === modId
+        ? { ...m, pages: [...m.pages, { id: `new-${Date.now()}`, title: "New Page" }] }
+        : m
+    ));
+
+  const updateLocalPage = (modId: string, pageId: string, val: string) =>
+    setModules(prev => prev.map(m =>
+      m.id === modId
+        ? { ...m, pages: m.pages.map(p => p.id === pageId ? { ...p, title: val } : p) }
+        : m
+    ));
+
+  const removeLocalPage = (modId: string, pageId: string) =>
+    setModules(prev => prev.map(m =>
+      m.id === modId ? { ...m, pages: m.pages.filter(p => p.id !== pageId) } : m
+    ));
+
+  const addLocalModule = () => {
+    const tempId = `new-${Date.now()}`;
+    setModules(prev => [...prev, { id: tempId, title: "New Module", pages: [{ id: `new-page-${Date.now()}`, title: "Introduction" }], isNew: true }]);
+    setExpandedModules(prev => new Set([...prev, tempId]));
+  };
+
+  const handleApprove = async () => {
+    if (!course) return;
+    setIsSaving(true);
+
+    try {
+      const brief = course.courseBrief as Record<string, unknown>;
+      await updateCourse.mutateAsync({
+        id,
+        data: {
+          title,
+          description,
+          courseBrief: { ...brief, learningOutcomes: outcomes, recommendedTone: tone },
         },
-        onError: (err: any) => {
-          toast({ title: "Failed to generate course", description: err.message, variant: "destructive" });
+      });
+
+      const originalModuleIds = new Set((course.modules ?? []).map(m => m.id));
+      const keptModuleIds = new Set(modules.filter(m => !m.isNew).map(m => m.id));
+
+      for (const orig of course.modules ?? []) {
+        if (!keptModuleIds.has(orig.id)) {
+          await deleteModule.mutateAsync({ courseId: id, moduleId: orig.id });
         }
       }
-    );
+
+      for (let mi = 0; mi < modules.length; mi++) {
+        const m = modules[mi];
+        let realModuleId = m.id;
+
+        if (m.isNew || !originalModuleIds.has(m.id)) {
+          const created = await createModule.mutateAsync({
+            courseId: id,
+            data: { title: m.title, sortOrder: mi },
+          });
+          realModuleId = created.id;
+        } else {
+          await updateModule.mutateAsync({
+            courseId: id,
+            moduleId: m.id,
+            data: { title: m.title, sortOrder: mi },
+          });
+        }
+
+        const originalModule = (course.modules ?? []).find(om => om.id === m.id);
+        const originalPageIds = new Set((originalModule?.pages ?? []).map(p => p.id));
+        const keptPageIds = new Set(m.pages.filter(p => !p.id.startsWith("new-")).map(p => p.id));
+
+        for (const origPage of originalModule?.pages ?? []) {
+          if (!keptPageIds.has(origPage.id)) {
+            await deletePage.mutateAsync({ courseId: id, moduleId: m.id, pageId: origPage.id });
+          }
+        }
+
+        for (let pi = 0; pi < m.pages.length; pi++) {
+          const p = m.pages[pi];
+          if (p.id.startsWith("new-") || !originalPageIds.has(p.id)) {
+            await createPage.mutateAsync({
+              courseId: id,
+              moduleId: realModuleId,
+              data: { title: p.title, sortOrder: pi },
+            });
+          } else {
+            await updatePage.mutateAsync({
+              courseId: id,
+              moduleId: m.id,
+              pageId: p.id,
+              data: { title: p.title, sortOrder: pi },
+            });
+          }
+        }
+      }
+
+      await queryClient.invalidateQueries({ queryKey: getGetCourseQueryKey(id) });
+
+      generateCourse.mutate(
+        { id, data: { tone, courseBrief: { ...brief, learningOutcomes: outcomes, recommendedTone: tone } } },
+        {
+          onSuccess: () => setLocation(`/course/${id}/generate`),
+          onError: (err: unknown) => {
+            toast({ title: "Failed to start generation", description: err instanceof Error ? err.message : "Unknown error", variant: "destructive" });
+          },
+        }
+      );
+    } catch (err: unknown) {
+      toast({ title: "Failed to save plan", description: err instanceof Error ? err.message : "Unknown error", variant: "destructive" });
+      setIsSaving(false);
+    }
   };
 
   if (isLoading) {
-    return <div className="min-h-screen flex items-center justify-center"><Loader2 className="animate-spin w-8 h-8 text-primary" /></div>;
+    return (
+      <div className="min-h-screen flex items-center justify-center">
+        <Loader2 className="animate-spin w-8 h-8 text-primary" />
+      </div>
+    );
   }
 
   if (!course) {
-    return <div className="p-8 text-center">Course not found</div>;
+    return <div className="p-8 text-center text-muted-foreground">Course not found.</div>;
   }
 
-  const plan = course.courseBrief as any;
+  const isPending = isSaving || generateCourse.isPending;
 
   return (
-    <div className="min-h-screen flex flex-col bg-surface pb-24">
+    <div className="min-h-screen flex flex-col bg-surface pb-28">
       <header className="bg-card border-b px-6 py-4 flex items-center justify-between sticky top-0 z-10">
         <div className="flex items-center gap-4">
-          <Button variant="ghost" onClick={() => setLocation('/dashboard')}>Back</Button>
-          <h1 className="font-bold text-xl">Review Plan: {course.title}</h1>
+          <Button variant="ghost" size="sm" onClick={() => setLocation("/dashboard")}>
+            ← Back
+          </Button>
+          <h1 className="font-bold text-xl">Review Your Course Plan</h1>
         </div>
       </header>
 
-      <main className="flex-1 max-w-4xl mx-auto w-full p-6 space-y-8">
-        <section>
-          <h2 className="text-2xl font-bold mb-4">Course Brief</h2>
-          <Card>
-            <CardContent className="p-6 space-y-4">
-              <div>
-                <p className="text-sm font-semibold text-muted-foreground">Title</p>
-                <p className="text-lg">{course.title}</p>
-              </div>
-              <div>
-                <p className="text-sm font-semibold text-muted-foreground">Description</p>
-                <p>{course.description}</p>
-              </div>
-            </CardContent>
-          </Card>
-        </section>
+      <main className="flex-1 max-w-3xl mx-auto w-full p-6 space-y-8">
+        {/* Course Brief */}
+        <Card>
+          <CardHeader>
+            <CardTitle className="text-lg">Course Brief</CardTitle>
+          </CardHeader>
+          <CardContent className="space-y-4">
+            <div className="space-y-1.5">
+              <label className="text-sm font-medium text-muted-foreground">Title</label>
+              <Input
+                value={title}
+                onChange={(e) => setTitle(e.target.value)}
+                className="font-semibold text-base"
+                placeholder="Course title"
+              />
+            </div>
+            <div className="space-y-1.5">
+              <label className="text-sm font-medium text-muted-foreground">Description</label>
+              <Textarea
+                value={description}
+                onChange={(e) => setDescription(e.target.value)}
+                className="resize-none"
+                rows={3}
+                placeholder="Course description"
+              />
+            </div>
+          </CardContent>
+        </Card>
 
-        <section>
-          <h2 className="text-2xl font-bold mb-4">Modules</h2>
-          <div className="space-y-4">
-            {course.modules?.map((mod, i) => (
-              <Card key={mod.id || i}>
-                <CardContent className="p-4">
-                  <h3 className="font-bold">Module {i + 1}: {mod.title}</h3>
-                  <ul className="mt-2 space-y-2">
-                    {mod.pages?.map((page, j) => (
-                      <li key={page.id || j} className="text-sm flex items-center gap-2">
-                        <div className="w-2 h-2 rounded-full bg-primary/50" />
-                        {page.title}
-                      </li>
+        {/* Learning Outcomes */}
+        <Card>
+          <CardHeader>
+            <CardTitle className="text-lg">Learning Outcomes</CardTitle>
+          </CardHeader>
+          <CardContent className="space-y-3">
+            {outcomes.map((outcome, i) => (
+              <div key={i} className="flex items-start gap-2">
+                <div className="mt-2 w-5 h-5 rounded-full bg-primary/10 text-primary text-xs flex items-center justify-center font-bold shrink-0">
+                  {i + 1}
+                </div>
+                <Input
+                  value={outcome}
+                  onChange={(e) => updateOutcome(i, e.target.value)}
+                  placeholder={`Learning outcome ${i + 1}`}
+                  className="flex-1"
+                />
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  className="text-muted-foreground hover:text-destructive shrink-0"
+                  onClick={() => removeOutcome(i)}
+                  disabled={outcomes.length <= 1}
+                >
+                  <Trash2 className="w-4 h-4" />
+                </Button>
+              </div>
+            ))}
+            <Button variant="outline" size="sm" className="gap-1.5" onClick={addOutcome}>
+              <Plus className="w-4 h-4" /> Add Outcome
+            </Button>
+          </CardContent>
+        </Card>
+
+        {/* Module Outline */}
+        <Card>
+          <CardHeader>
+            <CardTitle className="text-lg">Course Outline</CardTitle>
+          </CardHeader>
+          <CardContent className="space-y-3">
+            {modules.map((mod, mi) => (
+              <div key={mod.id} className="border rounded-lg overflow-hidden">
+                <div className="flex items-center gap-2 p-3 bg-muted/30">
+                  <button
+                    className="text-muted-foreground hover:text-foreground"
+                    onClick={() => toggleModule(mod.id)}
+                  >
+                    {expandedModules.has(mod.id)
+                      ? <ChevronDown className="w-4 h-4" />
+                      : <ChevronRight className="w-4 h-4" />
+                    }
+                  </button>
+                  <span className="text-xs font-bold text-muted-foreground w-6 shrink-0">M{mi + 1}</span>
+                  <Input
+                    value={mod.title}
+                    onChange={(e) => updateModuleTitle(mod.id, e.target.value)}
+                    className="flex-1 h-8 text-sm font-semibold bg-transparent border-transparent shadow-none px-1 focus-visible:border-border focus-visible:bg-card"
+                    placeholder="Module title"
+                  />
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    className="w-7 h-7 text-muted-foreground hover:text-destructive shrink-0"
+                    onClick={() => removeLocalModule(mod.id)}
+                    disabled={modules.length <= 1}
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                  </Button>
+                </div>
+
+                {expandedModules.has(mod.id) && (
+                  <div className="p-3 space-y-2 bg-card">
+                    {mod.pages.map((page, pi) => (
+                      <div key={page.id} className="flex items-center gap-2 pl-6">
+                        <div className="w-1.5 h-1.5 rounded-full bg-primary/40 shrink-0" />
+                        <Input
+                          value={page.title}
+                          onChange={(e) => updateLocalPage(mod.id, page.id, e.target.value)}
+                          className="flex-1 h-7 text-sm border-transparent shadow-none px-1 focus-visible:border-border"
+                          placeholder={`Page ${pi + 1}`}
+                        />
+                        <Button
+                          variant="ghost"
+                          size="icon"
+                          className="w-6 h-6 text-muted-foreground hover:text-destructive shrink-0"
+                          onClick={() => removeLocalPage(mod.id, page.id)}
+                          disabled={mod.pages.length <= 1}
+                        >
+                          <Trash2 className="w-3 h-3" />
+                        </Button>
+                      </div>
                     ))}
-                  </ul>
-                </CardContent>
-              </Card>
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      className="ml-6 h-7 text-xs text-muted-foreground gap-1"
+                      onClick={() => addLocalPage(mod.id)}
+                    >
+                      <Plus className="w-3 h-3" /> Add Page
+                    </Button>
+                  </div>
+                )}
+              </div>
             ))}
-          </div>
-        </section>
 
-        <section>
-          <h2 className="text-2xl font-bold mb-4">Style & Tone</h2>
-          <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-            {["professional", "conversational", "scenario_based", "technical"].map(t => (
-              <button
-                key={t}
-                className={`p-4 text-center rounded-xl border-2 transition-all ${tone === t ? 'border-primary bg-primary/5' : 'border-border hover:border-primary/50'}`}
-                onClick={() => setTone(t as any)}
-              >
-                <div className="capitalize font-semibold">{t.replace('_', '-')}</div>
-              </button>
-            ))}
-          </div>
-        </section>
+            <Button variant="outline" size="sm" className="gap-1.5 mt-2" onClick={addLocalModule}>
+              <Plus className="w-4 h-4" /> Add Module
+            </Button>
+          </CardContent>
+        </Card>
+
+        {/* Style & Tone */}
+        <Card>
+          <CardHeader>
+            <CardTitle className="text-lg">Style & Tone</CardTitle>
+          </CardHeader>
+          <CardContent>
+            <div className="grid grid-cols-2 gap-3">
+              {TONES.map(t => (
+                <button
+                  key={t.id}
+                  className={`p-4 text-left rounded-xl border-2 transition-all ${
+                    tone === t.id
+                      ? "border-primary bg-primary/5"
+                      : "border-border hover:border-primary/40 hover:bg-muted/30"
+                  }`}
+                  onClick={() => setTone(t.id)}
+                >
+                  <div className="font-semibold text-sm">{t.label}</div>
+                  <div className="text-xs text-muted-foreground mt-0.5">{t.desc}</div>
+                </button>
+              ))}
+            </div>
+          </CardContent>
+        </Card>
       </main>
 
-      <div className="fixed bottom-0 left-0 right-0 p-4 bg-card border-t shadow-lg flex justify-center">
-        <Button 
-          size="lg" 
-          className="bg-success hover:bg-success/90 text-white font-bold px-12"
-          onClick={handleApprove}
-          disabled={generateCourse.isPending}
-        >
-          {generateCourse.isPending ? <Loader2 className="w-5 h-5 animate-spin mr-2" /> : null}
-          Approve & Build Course
-        </Button>
+      {/* Sticky bottom bar */}
+      <div className="fixed bottom-0 left-0 right-0 bg-card border-t shadow-lg z-10">
+        <div className="max-w-3xl mx-auto px-6 py-4 flex items-center justify-between gap-4">
+          <p className="text-sm text-muted-foreground">
+            Review your plan, make edits, then approve to start content generation.
+          </p>
+          <div className="flex gap-3 shrink-0">
+            <Button variant="outline" disabled>
+              Refine with AI
+            </Button>
+            <Button
+              size="lg"
+              className="bg-success hover:bg-success/90 text-white font-bold px-8 gap-2"
+              onClick={handleApprove}
+              disabled={isPending}
+              data-testid="button-approve"
+            >
+              {isPending && <Loader2 className="w-4 h-4 animate-spin" />}
+              Approve & Build Course
+            </Button>
+          </div>
+        </div>
       </div>
     </div>
   );
