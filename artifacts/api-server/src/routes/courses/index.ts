@@ -101,10 +101,9 @@ router.post("/courses", requireAuth, async (req, res): Promise<void> => {
   });
 });
 
-router.get("/courses/:id", requireAuth, async (req, res): Promise<void> => {
-  const userId = (req as unknown as AuthReq).userId;
+router.get("/courses/:id", async (req, res): Promise<void> => {
   const id = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
-  const [course] = await db.select().from(coursesTable).where(and(eq(coursesTable.id, id), eq(coursesTable.userId, userId)));
+  const [course] = await db.select().from(coursesTable).where(eq(coursesTable.id, id));
   if (!course) {
     res.status(404).json({ error: "Course not found" });
     return;

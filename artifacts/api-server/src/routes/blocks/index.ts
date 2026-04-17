@@ -1,6 +1,6 @@
 import { Router, type IRouter } from "express";
 import { db, blocksTable, pagesTable, modulesTable, coursesTable } from "@workspace/db";
-import { eq, and, asc, gt, lt, sql } from "drizzle-orm";
+import { eq, and, asc, gte, gt, lt, sql } from "drizzle-orm";
 import { requireAuth } from "../../lib/auth";
 
 const router: IRouter = Router();
@@ -15,10 +15,10 @@ async function verifyPageAccess(userId: string, pageId: string): Promise<boolean
   return !!course;
 }
 
-router.get("/pages/:pageId/blocks", requireAuth, async (req, res): Promise<void> => {
-  const userId = (req as unknown as AuthReq).userId;
+router.get("/pages/:pageId/blocks", async (req, res): Promise<void> => {
   const pageId = Array.isArray(req.params.pageId) ? req.params.pageId[0] : req.params.pageId;
-  if (!(await verifyPageAccess(userId, pageId))) {
+  const [page] = await db.select().from(pagesTable).where(eq(pagesTable.id, pageId));
+  if (!page) {
     res.status(404).json({ error: "Page not found" });
     return;
   }
@@ -47,7 +47,13 @@ router.post("/pages/:pageId/blocks", requireAuth, async (req, res): Promise<void
     res.status(400).json({ error: "type and content are required" });
     return;
   }
-  const [block] = await db.insert(blocksTable).values({ pageId, type, content, sortOrder: sortOrder ?? 0 }).returning();
+  const insertAt = sortOrder ?? 0;
+  if (insertAt >= 0) {
+    await db.update(blocksTable)
+      .set({ sortOrder: sql`${blocksTable.sortOrder} + 1` })
+      .where(and(eq(blocksTable.pageId, pageId), gte(blocksTable.sortOrder, insertAt)));
+  }
+  const [block] = await db.insert(blocksTable).values({ pageId, type, content, sortOrder: insertAt }).returning();
   res.json({ id: block.id, pageId: block.pageId, type: block.type, content: block.content, sortOrder: block.sortOrder, createdAt: block.createdAt, updatedAt: block.updatedAt });
 });
 
