@@ -36,7 +36,7 @@ async function initStripe(): Promise<void> {
     const stripeSync = await getStripeSync();
     const baseDomain = process.env.REPLIT_DOMAINS?.split(",")[0];
     if (baseDomain) {
-      const url = `https://${baseDomain}/api/stripe/webhook`;
+      const url = `https://${baseDomain}/api/webhooks/stripe`;
       const result = await stripeSync.findOrCreateManagedWebhook(url);
       logger.info(
         { url: result?.webhook?.url ?? url },

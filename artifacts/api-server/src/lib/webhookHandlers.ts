@@ -1,5 +1,5 @@
-import { db, usersTable } from "@workspace/db";
-import { eq, sql as dsql } from "drizzle-orm";
+import { db } from "@workspace/db";
+import { sql as dsql } from "drizzle-orm";
 import { getStripeSync } from "./stripeClient";
 import { getProProductId } from "./billing";
 import { logger } from "./logger";
@@ -97,8 +97,6 @@ async function syncUserBillingState(): Promise<void> {
           )
         );
     `);
-    void usersTable; // keep import alive for type re-exports
-    void eq;
   } catch (err) {
     logger.error({ err }, "Failed to sync user billing state");
   }

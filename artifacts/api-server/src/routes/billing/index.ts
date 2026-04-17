@@ -3,7 +3,11 @@ import { db, usersTable } from "@workspace/db";
 import { eq } from "drizzle-orm";
 import { requireAuth } from "../../lib/auth";
 import { getUncachableStripeClient } from "../../lib/stripeClient";
-import { getBillingSnapshot, isProPriceId } from "../../lib/billing";
+import {
+  getBillingSnapshot,
+  getProProductId,
+  isProPriceId,
+} from "../../lib/billing";
 import { logger } from "../../lib/logger";
 
 const router: IRouter = Router();
@@ -38,6 +42,12 @@ router.get(
   requireAuth,
   async (_req, res): Promise<void> => {
     try {
+      const proProductId = await getProProductId();
+      if (!proProductId) {
+        res.json({ prices: [] });
+        return;
+      }
+      const sql = (await import("drizzle-orm")).sql;
       const result = await db.execute<{
         id: string;
         unit_amount: number;
@@ -45,14 +55,13 @@ router.get(
         recurring: { interval?: string } | null;
         product_name: string;
       }>(
-        // drizzle-orm sql tag is imported lazily via db.execute
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        (await import("drizzle-orm")).sql`
+        sql`
           SELECT pr.id, pr.unit_amount, pr.currency, pr.recurring,
                  p.name AS product_name
           FROM stripe.prices pr
           JOIN stripe.products p ON p.id = pr.product
           WHERE pr.active = true AND p.active = true
+            AND p.id = ${proProductId}
           ORDER BY pr.unit_amount ASC
         `,
       );

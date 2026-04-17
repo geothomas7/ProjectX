@@ -1,5 +1,7 @@
 import { Switch, Route, Router as WouterRouter, useLocation } from "wouter";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { QueryClient, QueryClientProvider, MutationCache, QueryCache } from "@tanstack/react-query";
+import { maybeHandleQuotaError } from "@/lib/upgradeBus";
+import { GlobalUpgradeListener } from "@/components/GlobalUpgradeListener";
 import { ClerkProvider } from "@clerk/react";
 import { Toaster } from "@/components/ui/toaster";
 import { TooltipProvider } from "@/components/ui/tooltip";
@@ -21,7 +23,21 @@ import Branding from "@/pages/Branding";
 import Billing from "@/pages/Billing";
 import ReviewRedirect from "@/pages/ReviewRedirect";
 
-const queryClient = new QueryClient();
+// Intercept every mutation/query failure: if the server returned a 402
+// (course/AI cap or Pro-only feature), open the global UpgradeDialog
+// instead of letting individual pages surface a generic error toast.
+const queryClient = new QueryClient({
+  mutationCache: new MutationCache({
+    onError: (err) => {
+      maybeHandleQuotaError(err);
+    },
+  }),
+  queryCache: new QueryCache({
+    onError: (err) => {
+      maybeHandleQuotaError(err);
+    },
+  }),
+});
 
 const clerkPubKey = import.meta.env.VITE_CLERK_PUBLISHABLE_KEY;
 const clerkProxyUrl = import.meta.env.VITE_CLERK_PROXY_URL;
@@ -165,6 +181,7 @@ function ClerkProviderWithRoutes() {
               Skip to main content
             </a>
             <Router />
+            <GlobalUpgradeListener />
             <Toaster />
           </TooltipProvider>
         </AuthProvider>
