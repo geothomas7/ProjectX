@@ -5,6 +5,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { customFetch } from "@workspace/api-client-react";
 import { useDocumentTitle } from "@/hooks/use-document-title";
+import { Loader2 } from "lucide-react";
 
 export default function Signup() {
   useDocumentTitle("Sign up");
@@ -84,7 +85,8 @@ export default function Signup() {
             <p id="password-hint" className="text-xs text-muted-foreground">At least 8 characters.</p>
           </div>
 
-          <Button type="submit" className="w-full" disabled={loading}>
+          <Button type="submit" className="w-full gap-2" disabled={loading} aria-busy={loading}>
+            {loading && <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />}
             {loading ? "Creating account..." : "Sign Up"}
           </Button>
         </form>

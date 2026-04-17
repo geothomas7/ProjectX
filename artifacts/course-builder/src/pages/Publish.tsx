@@ -4,7 +4,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { useToast } from "@/hooks/use-toast";
-import { ArrowLeft, Download, Link as LinkIcon, CheckCircle2 } from "lucide-react";
+import { ArrowLeft, Download, Link as LinkIcon, CheckCircle2, Loader2 } from "lucide-react";
 import { useState } from "react";
 import { useDocumentTitle } from "@/hooks/use-document-title";
 
@@ -13,7 +13,7 @@ export default function Publish() {
   const id = params.id!;
   const [, setLocation] = useLocation();
   const { toast } = useToast();
-  const { data: course } = useGetCourse(id);
+  const { data: course, isLoading: isCourseLoading, isError: isCourseError, refetch: refetchCourse } = useGetCourse(id);
   useDocumentTitle(course ? `${course.title} · Publish` : "Publish");
 
   const [copied, setCopied] = useState(false);
@@ -40,13 +40,31 @@ export default function Publish() {
       </header>
 
       <main id="main-content" className="flex-1 p-4 sm:p-6 flex items-center justify-center">
+        {isCourseLoading ? (
+          <div role="status" className="text-center">
+            <Loader2 className="w-8 h-8 animate-spin text-primary mx-auto" aria-hidden="true" />
+            <span className="sr-only">Loading course…</span>
+          </div>
+        ) : isCourseError || !course ? (
+          <div role="alert" className="text-center max-w-md">
+            <h1 className="text-2xl font-bold mb-2">
+              {isCourseError ? "We couldn’t load this course" : "Course not found"}
+            </h1>
+            <p className="text-muted-foreground mb-6">
+              {isCourseError
+                ? "Something went wrong reaching the server. Check your connection and try again."
+                : "This course may have been removed or you don’t have access."}
+            </p>
+            {isCourseError && <Button onClick={() => refetchCourse()}>Try again</Button>}
+          </div>
+        ) : (
         <div className="w-full max-w-4xl">
           <div className="text-center mb-8 sm:mb-10">
             <div aria-hidden="true" className="w-16 h-16 bg-success/10 text-success rounded-full flex items-center justify-center mx-auto mb-4">
               <CheckCircle2 className="w-8 h-8" />
             </div>
             <h1 className="text-2xl sm:text-3xl font-bold text-foreground">Course Ready!</h1>
-            <p className="text-muted-foreground mt-2 text-base sm:text-lg">Your course "{course?.title}" is ready to be shared with learners.</p>
+            <p className="text-muted-foreground mt-2 text-base sm:text-lg">Your course "{course.title}" is ready to be shared with learners.</p>
           </div>
 
           <div className="grid sm:grid-cols-2 gap-4 sm:gap-6">
@@ -88,6 +106,7 @@ export default function Publish() {
             </Card>
           </div>
         </div>
+        )}
       </main>
     </div>
   );

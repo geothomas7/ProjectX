@@ -105,7 +105,14 @@ function isBlocking(v) {
 }
 
 async function audit(page, url, label, results) {
-  await page.goto(url, { waitUntil: "networkidle", timeout: 20000 }).catch(() => null);
+  // Hard-fail if navigation itself errors. Don't run axe on a stale DOM.
+  const response = await page.goto(url, { waitUntil: "networkidle", timeout: 20000 });
+  if (!response) {
+    throw new Error(`navigation returned no response for ${url}`);
+  }
+  if (!response.ok() && response.status() !== 304) {
+    throw new Error(`navigation to ${url} returned HTTP ${response.status()}`);
+  }
   // give React a moment to render
   await page.waitForTimeout(400);
   const axeResults = await new AxeBuilder({ page })
