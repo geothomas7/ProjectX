@@ -43,6 +43,15 @@ export const blocksTable = pgTable("blocks", {
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow().$onUpdate(() => new Date()),
 });
 
+export const courseVersionsTable = pgTable("course_versions", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  courseId: uuid("course_id").notNull(),
+  version: integer("version").notNull(),
+  snapshot: jsonb("snapshot").notNull().default({}),
+  publishedAt: timestamp("published_at", { withTimezone: true }).notNull().defaultNow(),
+  publishedBy: uuid("published_by").notNull(),
+});
+
 export const insertCourseSchema = createInsertSchema(coursesTable).omit({ id: true, createdAt: true, updatedAt: true });
 export type InsertCourse = z.infer<typeof insertCourseSchema>;
 export type Course = typeof coursesTable.$inferSelect;
@@ -58,3 +67,7 @@ export type Page = typeof pagesTable.$inferSelect;
 export const insertBlockSchema = createInsertSchema(blocksTable).omit({ id: true, createdAt: true, updatedAt: true });
 export type InsertBlock = z.infer<typeof insertBlockSchema>;
 export type Block = typeof blocksTable.$inferSelect;
+
+export const insertCourseVersionSchema = createInsertSchema(courseVersionsTable).omit({ id: true, publishedAt: true });
+export type InsertCourseVersion = z.infer<typeof insertCourseVersionSchema>;
+export type CourseVersion = typeof courseVersionsTable.$inferSelect;
