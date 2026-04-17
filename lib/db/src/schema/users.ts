@@ -12,6 +12,12 @@ export const usersTable = pgTable("users", {
   logoUrl: text("logo_url"),
   primaryColor: text("primary_color").notNull().default("#0F4C5C"),
   accentColor: text("accent_color").notNull().default("#E8963E"),
+  // Billing
+  plan: text("plan").notNull().default("free"), // 'free' | 'pro'
+  stripeCustomerId: text("stripe_customer_id"),
+  stripeSubscriptionId: text("stripe_subscription_id"),
+  subscriptionStatus: text("subscription_status"),
+  currentPeriodEnd: timestamp("current_period_end", { withTimezone: true }),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow().$onUpdate(() => new Date()),
 });

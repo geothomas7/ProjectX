@@ -5,6 +5,12 @@ import { requireAuth } from "../../lib/auth";
 import { generateCoursePlan, generateModuleContent, generateQualityReview, refineCoursePlan } from "../../lib/claude";
 import { buildScormPackage } from "../../lib/scorm";
 import { snapshotCourse, restoreCourseSnapshot } from "../../lib/snapshot";
+import {
+  enforceAiQuota,
+  enforceCourseQuota,
+  recordAiUsage,
+  requirePro,
+} from "../../lib/billing";
 
 const router: IRouter = Router();
 
@@ -29,7 +35,7 @@ router.get("/courses", requireAuth, async (req, res): Promise<void> => {
   })));
 });
 
-router.post("/courses", requireAuth, async (req, res): Promise<void> => {
+router.post("/courses", requireAuth, enforceCourseQuota, enforceAiQuota, async (req, res): Promise<void> => {
   const userId = (req as unknown as AuthReq).userId;
   const { prompt } = req.body;
   if (!prompt) {
@@ -39,6 +45,7 @@ router.post("/courses", requireAuth, async (req, res): Promise<void> => {
 
   const [user] = await db.select().from(usersTable).where(eq(usersTable.id, userId));
   const plan = await generateCoursePlan({ prompt, brief: user?.orgName ? { orgName: user.orgName } : undefined });
+  await recordAiUsage(userId, "generate");
 
   const courseBrief = {
     prompt,
@@ -199,7 +206,7 @@ router.delete("/courses/:id", requireAuth, async (req, res): Promise<void> => {
   res.sendStatus(204);
 });
 
-router.post("/courses/:id/generate", requireAuth, async (req, res): Promise<void> => {
+router.post("/courses/:id/generate", requireAuth, enforceAiQuota, async (req, res): Promise<void> => {
   const userId = (req as unknown as AuthReq).userId;
   const id = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
   const [course] = await db.select().from(coursesTable).where(and(eq(coursesTable.id, id), eq(coursesTable.userId, userId)));
@@ -211,6 +218,7 @@ router.post("/courses/:id/generate", requireAuth, async (req, res): Promise<void
   const { tone } = req.body;
 
   await db.update(coursesTable).set({ status: "generating" }).where(eq(coursesTable.id, id));
+  await recordAiUsage(userId, "generate");
 
   const modules = await db.select().from(modulesTable).where(eq(modulesTable.courseId, id)).orderBy(asc(modulesTable.sortOrder));
 
@@ -267,7 +275,7 @@ router.post("/courses/:id/generate", requireAuth, async (req, res): Promise<void
   });
 });
 
-router.post("/courses/:id/review", requireAuth, async (req, res): Promise<void> => {
+router.post("/courses/:id/review", requireAuth, enforceAiQuota, async (req, res): Promise<void> => {
   const userId = (req as unknown as AuthReq).userId;
   const id = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
   const [course] = await db.select().from(coursesTable).where(and(eq(coursesTable.id, id), eq(coursesTable.userId, userId)));
@@ -287,10 +295,11 @@ router.post("/courses/:id/review", requireAuth, async (req, res): Promise<void> 
   const brief = course.courseBrief as Record<string, unknown>;
   const outcomes = (brief.learningOutcomes as string[]) || [];
   const report = await generateQualityReview({ courseBrief: brief, outcomes, content: allContent });
+  await recordAiUsage(userId, "review");
   res.json(report);
 });
 
-router.get("/courses/:id/export-scorm", requireAuth, async (req, res): Promise<void> => {
+router.get("/courses/:id/export-scorm", requireAuth, requirePro, async (req, res): Promise<void> => {
   const userId = (req as unknown as AuthReq).userId;
   const id = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
   const [course] = await db.select().from(coursesTable).where(and(eq(coursesTable.id, id), eq(coursesTable.userId, userId)));
@@ -346,7 +355,7 @@ router.post("/courses/:id/messages", requireAuth, async (req, res): Promise<void
 });
 
 // === Refine plan ===
-router.post("/courses/:id/refine-plan", requireAuth, async (req, res): Promise<void> => {
+router.post("/courses/:id/refine-plan", requireAuth, enforceAiQuota, async (req, res): Promise<void> => {
   const userId = (req as unknown as AuthReq).userId;
   const id = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
   const { message } = req.body;
@@ -376,6 +385,7 @@ router.post("/courses/:id/refine-plan", requireAuth, async (req, res): Promise<v
     message,
     thread: thread.slice(0, -1).map(t => ({ role: t.role, content: t.content })),
   });
+  await recordAiUsage(userId, "refine");
 
   if (!refined.clarifyingQuestion) {
     // Apply changes: update title/description, learningOutcomes in brief, replace modules/pages.
@@ -446,7 +456,7 @@ router.get("/courses/:id/health", requireAuth, async (req, res): Promise<void> =
 });
 
 const lastHealthRun = new Map<string, number>();
-router.post("/courses/:id/health", requireAuth, async (req, res): Promise<void> => {
+router.post("/courses/:id/health", requireAuth, enforceAiQuota, async (req, res): Promise<void> => {
   const userId = (req as unknown as AuthReq).userId;
   const id = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
   const last = lastHealthRun.get(id) || 0;
@@ -470,6 +480,7 @@ router.post("/courses/:id/health", requireAuth, async (req, res): Promise<void> 
   const brief = course.courseBrief as Record<string, unknown>;
   const outcomes = (brief.learningOutcomes as string[]) || [];
   const report = await generateQualityReview({ courseBrief: brief, outcomes, content: allContent });
+  await recordAiUsage(userId, "health");
   const health = {
     score: (report.score as number) ?? 0,
     warningCount: (report.warningCount as number) ?? 0,

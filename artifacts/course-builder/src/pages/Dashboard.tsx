@@ -1,18 +1,33 @@
 import { useListCourses } from "@workspace/api-client-react";
 import type { Course } from "@workspace/api-client-react";
 import { Link } from "wouter";
+import { useQuery } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
 import { Card, CardHeader, CardTitle, CardDescription, CardContent, CardFooter } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
-import { Plus, BookOpen, Clock } from "lucide-react";
+import { Plus, BookOpen, Clock, Sparkles } from "lucide-react";
 import { useAuth } from "@/contexts/AuthContext";
 import { format } from "date-fns";
 import { useDocumentTitle } from "@/hooks/use-document-title";
+import { fetchBillingSnapshot } from "@/lib/billing";
+import { UpgradeDialog } from "@/components/UpgradeDialog";
+import { useState } from "react";
 
 export default function Dashboard() {
   useDocumentTitle("Dashboard");
   const { user, logout } = useAuth();
   const { data: courses, isLoading, isError, refetch } = useListCourses();
+  const billing = useQuery({
+    queryKey: ["billing", "snapshot"],
+    queryFn: fetchBillingSnapshot,
+    staleTime: 30_000,
+  });
+  const [upgradeOpen, setUpgradeOpen] = useState(false);
+  const isPro = billing.data?.plan === "pro";
+  const courseLimit = billing.data?.limits.maxCourses;
+  const courseCount = billing.data?.usage.courseCount ?? 0;
+  const atCourseLimit =
+    !isPro && courseLimit !== null && courseLimit !== undefined && courseCount >= courseLimit;
 
   const getStatusColor = (status: string) => {
     switch (status) {
@@ -39,15 +54,37 @@ export default function Dashboard() {
           <span className="font-bold text-xl text-primary">CourseAI</span>
         </Link>
         <div className="flex items-center gap-2 sm:gap-4">
+          <Link href="/billing" aria-label="Billing and plan">
+            <Badge
+              variant="secondary"
+              className={
+                isPro
+                  ? "bg-success/10 text-success hover:bg-success/20 cursor-pointer"
+                  : "bg-muted text-foreground hover:bg-muted/80 cursor-pointer"
+              }
+            >
+              {isPro ? "Pro" : "Free"}
+            </Badge>
+          </Link>
           <span className="text-sm font-medium hidden sm:inline truncate max-w-[10rem]" title={user?.fullName || user?.email}>
             {user?.fullName || user?.email}
           </span>
           <Button variant="ghost" size="sm" onClick={() => logout()}>Log out</Button>
-          <Link href="/create">
-            <Button size="sm" className="gap-2">
-              <Plus className="w-4 h-4" aria-hidden="true" /> <span className="hidden xs:inline sm:inline">New Course</span><span className="sm:hidden">New</span>
+          {atCourseLimit ? (
+            <Button
+              size="sm"
+              className="gap-2"
+              onClick={() => setUpgradeOpen(true)}
+            >
+              <Sparkles className="w-4 h-4" aria-hidden="true" /> <span className="hidden xs:inline sm:inline">Upgrade for more</span><span className="sm:hidden">Upgrade</span>
             </Button>
-          </Link>
+          ) : (
+            <Link href="/create">
+              <Button size="sm" className="gap-2">
+                <Plus className="w-4 h-4" aria-hidden="true" /> <span className="hidden xs:inline sm:inline">New Course</span><span className="sm:hidden">New</span>
+              </Button>
+            </Link>
+          )}
         </div>
       </header>
 
@@ -55,6 +92,12 @@ export default function Dashboard() {
         <div className="flex items-center justify-between mb-8">
           <h1 className="text-3xl font-bold">My Courses</h1>
         </div>
+        <UpgradeDialog
+          open={upgradeOpen}
+          onOpenChange={setUpgradeOpen}
+          title="You've used all 3 free courses"
+          description="Upgrade to Pro for unlimited courses, AI generations, and SCORM exports."
+        />
 
         {isLoading ? (
           <div role="status" aria-live="polite" aria-label="Loading your courses" className="grid sm:grid-cols-2 lg:grid-cols-3 gap-6">

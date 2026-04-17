@@ -18,6 +18,7 @@ import Editor from "@/pages/Editor";
 import Publish from "@/pages/Publish";
 import Preview from "@/pages/Preview";
 import Branding from "@/pages/Branding";
+import Billing from "@/pages/Billing";
 import ReviewRedirect from "@/pages/ReviewRedirect";
 
 const queryClient = new QueryClient();
@@ -126,6 +127,9 @@ function Router() {
       </Route>
       <Route path="/settings/branding">
         {() => <AuthGuard><Branding /></AuthGuard>}
+      </Route>
+      <Route path="/billing">
+        {() => <AuthGuard><Billing /></AuthGuard>}
       </Route>
 
       <Route component={NotFound} />

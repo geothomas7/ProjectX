@@ -1,12 +1,18 @@
 import { useLocation, useParams } from "wouter";
 import { useGetCourse } from "@workspace/api-client-react";
+import { useQuery } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
+import { Badge } from "@/components/ui/badge";
 import { useToast } from "@/hooks/use-toast";
-import { ArrowLeft, Download, Link as LinkIcon, CheckCircle2, Loader2 } from "lucide-react";
+import { ArrowLeft, Download, Link as LinkIcon, CheckCircle2, Loader2, Sparkles } from "lucide-react";
 import { useState } from "react";
 import { useDocumentTitle } from "@/hooks/use-document-title";
+import { fetchBillingSnapshot } from "@/lib/billing";
+import { UpgradeDialog } from "@/components/UpgradeDialog";
+
+const apiBase = import.meta.env.BASE_URL.replace(/\/$/, "");
 
 export default function Publish() {
   const params = useParams();
@@ -17,8 +23,16 @@ export default function Publish() {
   useDocumentTitle(course ? `${course.title} · Publish` : "Publish");
 
   const [copied, setCopied] = useState(false);
+  const [upgradeOpen, setUpgradeOpen] = useState(false);
 
-  const previewUrl = `${window.location.origin}/preview/${id}`;
+  const billing = useQuery({
+    queryKey: ["billing", "snapshot"],
+    queryFn: fetchBillingSnapshot,
+    staleTime: 30_000,
+  });
+  const canDownloadScorm = billing.data?.limits.scormDownload ?? false;
+
+  const previewUrl = `${window.location.origin}${apiBase}/preview/${id}`;
 
   const handleCopyLink = () => {
     navigator.clipboard.writeText(previewUrl);
@@ -28,7 +42,11 @@ export default function Publish() {
   };
 
   const handleDownloadScorm = () => {
-    window.location.href = `/api/courses/${id}/export-scorm`;
+    if (!canDownloadScorm) {
+      setUpgradeOpen(true);
+      return;
+    }
+    window.location.href = `${apiBase}/api/courses/${id}/export-scorm`;
   };
 
   return (
@@ -70,15 +88,35 @@ export default function Publish() {
           <div className="grid sm:grid-cols-2 gap-4 sm:gap-6">
             <Card className="border-2 hover:border-primary/50 transition-colors">
               <CardHeader>
-                <div className="w-10 h-10 bg-primary/10 text-primary rounded-lg flex items-center justify-center mb-2">
-                  <Download className="w-5 h-5" />
+                <div className="flex items-start justify-between">
+                  <div className="w-10 h-10 bg-primary/10 text-primary rounded-lg flex items-center justify-center mb-2">
+                    <Download className="w-5 h-5" />
+                  </div>
+                  {!canDownloadScorm && (
+                    <Badge variant="secondary" className="gap-1">
+                      <Sparkles className="w-3 h-3" /> Pro
+                    </Badge>
+                  )}
                 </div>
                 <CardTitle>SCORM Package</CardTitle>
                 <CardDescription>Download a SCORM 1.2 compatible ZIP file to upload to your Learning Management System.</CardDescription>
               </CardHeader>
               <CardContent>
-                <Button className="w-full gap-2 h-12 text-base" onClick={handleDownloadScorm}>
-                  <Download className="w-5 h-5" /> Download .zip
+                <Button
+                  className="w-full gap-2 h-12 text-base"
+                  onClick={handleDownloadScorm}
+                  variant={canDownloadScorm ? "default" : "outline"}
+                  data-testid="button-download-scorm"
+                >
+                  {canDownloadScorm ? (
+                    <>
+                      <Download className="w-5 h-5" /> Download .zip
+                    </>
+                  ) : (
+                    <>
+                      <Sparkles className="w-5 h-5" /> Upgrade to download SCORM
+                    </>
+                  )}
                 </Button>
               </CardContent>
             </Card>
@@ -108,6 +146,13 @@ export default function Publish() {
         </div>
         )}
       </main>
+
+      <UpgradeDialog
+        open={upgradeOpen}
+        onOpenChange={setUpgradeOpen}
+        title="SCORM export is a Pro feature"
+        description="Upgrade to Pro to download SCORM 1.2 packages and unlock unlimited courses and AI generations."
+      />
     </div>
   );
 }
