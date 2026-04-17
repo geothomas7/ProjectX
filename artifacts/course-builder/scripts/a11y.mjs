@@ -88,6 +88,19 @@ async function seedCourse(userId) {
 async function cleanup(userId) {
   if (!userId) return;
   try {
+    // Cascade-delete dependent rows in case the schema doesn't enforce ON DELETE CASCADE.
+    const userCourses = await db.select({ id: coursesTable.id }).from(coursesTable).where(eq(coursesTable.userId, userId));
+    for (const c of userCourses) {
+      const mods = await db.select({ id: modulesTable.id }).from(modulesTable).where(eq(modulesTable.courseId, c.id));
+      for (const m of mods) {
+        const pgs = await db.select({ id: pagesTable.id }).from(pagesTable).where(eq(pagesTable.moduleId, m.id));
+        for (const p of pgs) {
+          await db.delete(blocksTable).where(eq(blocksTable.pageId, p.id));
+        }
+        await db.delete(pagesTable).where(eq(pagesTable.moduleId, m.id));
+      }
+      await db.delete(modulesTable).where(eq(modulesTable.courseId, c.id));
+    }
     await db.delete(coursesTable).where(eq(coursesTable.userId, userId));
     await db.delete(usersTable).where(eq(usersTable.id, userId));
   } catch (err) {
