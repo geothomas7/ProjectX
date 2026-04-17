@@ -81,7 +81,7 @@
   --secondary-foreground: 222 47% 11%;
 
   --muted: 210 40% 98%;
-  --muted-foreground: 215 16% 47%; /* #64748B */
+  --muted-foreground: 215 19% 38%; /* #4f5e6e – AA contrast on white & on tinted /5 backgrounds */
 
   --accent: 31 79% 58%; /* #E8963E */
   --accent-foreground: 0 0% 100%;
@@ -92,7 +92,7 @@
   --success: 142 72% 29%; /* #15803D – AA contrast on white & on bg-success/10 */
   --success-foreground: 0 0% 100%;
 
-  --warning: 38 92% 50%; /* #F59E0B */
+  --warning: 28 81% 36%; /* #B45309 – AA contrast on white & on bg-warning/10 */
   --warning-foreground: 0 0% 100%;
 
   --sidebar: 210 40% 98%;

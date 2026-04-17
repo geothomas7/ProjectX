@@ -45,6 +45,7 @@ Authenticated (signed-in cookie + seeded course):
 - `/dashboard`
 - `/create`
 - `/course/:id/plan`
+- `/course/:id/generate` — Generation progress
 - `/course/:id/edit` — Block editor
 - `/course/:id/publish`
 - `/preview/:id` — Learner preview
@@ -86,11 +87,12 @@ Expected pass output:
 ✓ Dashboard (/dashboard) — no violations
 ✓ Create (/create) — no violations
 ✓ Plan (/course/:id/plan) — no violations
+✓ Generate (/course/:id/generate) — no violations
 ✓ Editor (/course/:id/edit) — no violations
 ✓ Publish (/course/:id/publish) — no violations
 ✓ Preview (/preview/:id) — no violations
 
-Summary: 0 total violation(s) across 10 route(s); 0 serious/critical.
+Summary: 0 total violation(s) across 11 route(s); 0 serious/critical.
 PASS: no serious/critical accessibility violations.
 ```
 

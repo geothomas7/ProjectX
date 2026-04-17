@@ -13,9 +13,9 @@ export default function Generate() {
 
   const { data: course } = useGetCourse(id);
   useDocumentTitle(course ? `${course.title} · Generating` : "Generating");
-  
+
   // Poll every 3 seconds
-  const { data: modules = [], isLoading } = useListModules(id, {
+  const { data: modules = [], isLoading, isError, refetch } = useListModules(id, {
     query: { refetchInterval: 3000 } as never,
   });
 
@@ -71,7 +71,15 @@ export default function Generate() {
             ? "All modules ready. You can continue to the editor."
             : `${readyModules.length} of ${modules.length} modules ready, ${generatingModules.length} generating, ${queuedModules.length} queued.`}
         </div>
-        {isLoading && modules.length === 0 ? (
+        {isError && modules.length === 0 ? (
+          <div role="alert" className="text-center py-20 max-w-md mx-auto">
+            <h2 className="text-xl font-bold mb-2">We couldn’t check generation progress</h2>
+            <p className="text-muted-foreground mb-6">
+              Something went wrong reaching the server. Check your connection and try again.
+            </p>
+            <Button onClick={() => refetch()}>Try again</Button>
+          </div>
+        ) : isLoading && modules.length === 0 ? (
           <div role="status" className="flex justify-center py-20">
             <Loader2 className="w-8 h-8 animate-spin text-primary" aria-hidden="true" />
             <span className="sr-only">Loading modules…</span>

@@ -198,9 +198,6 @@ export default function Plan() {
             toast({ title: "Failed to start generation", description: err instanceof Error ? err.message : "Unknown error", variant: "destructive" });
             setIsSaving(false);
           },
-          onSettled: () => {
-            // ensure isSaving never stays stuck if mutation resolves without onSuccess/onError
-          },
         }
       );
     } catch (err: unknown) {

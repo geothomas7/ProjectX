@@ -20,7 +20,7 @@ export default function Preview() {
   const params = useParams();
   const id = params.id!;
 
-  const { data: course, isLoading: isCourseLoading } = useGetCourse(id);
+  const { data: course, isLoading: isCourseLoading, isError: isCourseError, refetch: refetchCourse } = useGetCourse(id);
   useDocumentTitle(course ? `${course.title} · Preview` : "Preview");
   const [activePageId, setActivePageId] = useState<string | null>(null);
   const [sidebarOpen, setSidebarOpen] = useState(false);
@@ -46,9 +46,16 @@ export default function Preview() {
   }
   if (!course) {
     return (
-      <main id="main-content" className="min-h-screen flex flex-col items-center justify-center p-8 text-center gap-3">
-        <h1 className="text-2xl font-bold">Course not found</h1>
-        <p className="text-muted-foreground">This course may have been removed or the link is incorrect.</p>
+      <main id="main-content" role={isCourseError ? "alert" : undefined} className="min-h-screen flex flex-col items-center justify-center p-8 text-center gap-3">
+        <h1 className="text-2xl font-bold">{isCourseError ? "We couldn’t load this course" : "Course not found"}</h1>
+        <p className="text-muted-foreground">
+          {isCourseError
+            ? "Something went wrong reaching the server. Check your connection and try again."
+            : "This course may have been removed or the link is incorrect."}
+        </p>
+        {isCourseError && (
+          <Button onClick={() => refetchCourse()} className="mt-2">Try again</Button>
+        )}
       </main>
     );
   }

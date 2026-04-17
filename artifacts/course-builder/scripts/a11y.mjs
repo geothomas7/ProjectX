@@ -145,6 +145,7 @@ async function main() {
       { label: "Dashboard (/dashboard)", url: `${APP_URL}/dashboard` },
       { label: "Create (/create)", url: `${APP_URL}/create` },
       { label: `Plan (/course/:id/plan)`, url: `${APP_URL}/course/${courseId}/plan` },
+      { label: `Generate (/course/:id/generate)`, url: `${APP_URL}/course/${courseId}/generate` },
       { label: `Editor (/course/:id/edit)`, url: `${APP_URL}/course/${courseId}/edit` },
       { label: `Publish (/course/:id/publish)`, url: `${APP_URL}/course/${courseId}/publish` },
       { label: `Preview (/preview/:id)`, url: `${APP_URL}/preview/${courseId}` },

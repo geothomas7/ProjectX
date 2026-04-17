@@ -12,7 +12,7 @@ import { useDocumentTitle } from "@/hooks/use-document-title";
 export default function Dashboard() {
   useDocumentTitle("Dashboard");
   const { user, logout } = useAuth();
-  const { data: courses, isLoading } = useListCourses();
+  const { data: courses, isLoading, isError, refetch } = useListCourses();
 
   const getStatusColor = (status: string) => {
     switch (status) {
@@ -67,6 +67,14 @@ export default function Dashboard() {
                 </CardContent>
               </Card>
             ))}
+          </div>
+        ) : isError ? (
+          <div role="alert" className="text-center py-24 bg-card rounded-xl border border-dashed">
+            <h2 className="text-2xl font-bold mb-2">We couldn’t load your courses</h2>
+            <p className="text-muted-foreground mb-6 max-w-md mx-auto">
+              Something went wrong reaching the server. Check your connection and try again.
+            </p>
+            <Button size="lg" onClick={() => refetch()}>Try again</Button>
           </div>
         ) : !courses || courses.length === 0 ? (
           <div className="text-center py-24 bg-card rounded-xl border border-dashed">
