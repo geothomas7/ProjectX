@@ -51,7 +51,7 @@ Schema lives in `lib/db/src/schema/`. After schema changes:
 pnpm --filter @workspace/db run build   # rebuild dist/.d.ts so consumers typecheck
 pnpm --filter @workspace/db run push    # push to dev DB
 ```
-Tables: `users`, `courses`, `modules`, `pages`, `blocks`, `share_links`. All FKs cascade.
+Tables: `users`, `courses`, `modules`, `pages`, `blocks`, `course_versions`. FK relations are enforced in application code (ownership checks in routes); database-level FK constraints are not currently declared on the schema.
 
 ### API codegen
 
