@@ -19,9 +19,14 @@ import type {
 import type {
   Block,
   Course,
+  CourseHealth,
+  CourseMessage,
   CoursePlan,
+  CourseVersion,
+  CourseVersionDetail,
   CourseWithModules,
   CreateBlockRequest,
+  CreateCourseMessageRequest,
   CreateModuleRequest,
   CreatePageRequest,
   GenerateCourseRequest,
@@ -34,10 +39,14 @@ import type {
   Page,
   PlanCourseRequest,
   QualityReport,
+  RefinePlanRequest,
+  RefinePlanResult,
+  RestoreCourseVersion200,
   UpdateBlockRequest,
   UpdateCourseRequest,
   UpdateModuleRequest,
   UpdatePageRequest,
+  UpdateUserRequest,
   UserProfile,
 } from "./api.schemas";
 
@@ -188,6 +197,92 @@ export function useGetMe<
 
   return { ...query, queryKey: queryOptions.queryKey };
 }
+
+/**
+ * @summary Update current user profile (incl. branding)
+ */
+export const getUpdateMeUrl = () => {
+  return `/api/auth/me`;
+};
+
+export const updateMe = async (
+  updateUserRequest: UpdateUserRequest,
+  options?: RequestInit,
+): Promise<UserProfile> => {
+  return customFetch<UserProfile>(getUpdateMeUrl(), {
+    ...options,
+    method: "PATCH",
+    headers: { "Content-Type": "application/json", ...options?.headers },
+    body: JSON.stringify(updateUserRequest),
+  });
+};
+
+export const getUpdateMeMutationOptions = <
+  TError = ErrorType<void>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof updateMe>>,
+    TError,
+    { data: BodyType<UpdateUserRequest> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof updateMe>>,
+  TError,
+  { data: BodyType<UpdateUserRequest> },
+  TContext
+> => {
+  const mutationKey = ["updateMe"];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof updateMe>>,
+    { data: BodyType<UpdateUserRequest> }
+  > = (props) => {
+    const { data } = props ?? {};
+
+    return updateMe(data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type UpdateMeMutationResult = NonNullable<
+  Awaited<ReturnType<typeof updateMe>>
+>;
+export type UpdateMeMutationBody = BodyType<UpdateUserRequest>;
+export type UpdateMeMutationError = ErrorType<void>;
+
+/**
+ * @summary Update current user profile (incl. branding)
+ */
+export const useUpdateMe = <
+  TError = ErrorType<void>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof updateMe>>,
+    TError,
+    { data: BodyType<UpdateUserRequest> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationResult<
+  Awaited<ReturnType<typeof updateMe>>,
+  TError,
+  { data: BodyType<UpdateUserRequest> },
+  TContext
+> => {
+  return useMutation(getUpdateMeMutationOptions(options));
+};
 
 /**
  * @summary List user courses
@@ -774,6 +869,709 @@ export const useReviewCourse = <
   TContext
 > => {
   return useMutation(getReviewCourseMutationOptions(options));
+};
+
+/**
+ * @summary Refine an existing plan via chat message
+ */
+export const getRefinePlanUrl = (id: string) => {
+  return `/api/courses/${id}/refine-plan`;
+};
+
+export const refinePlan = async (
+  id: string,
+  refinePlanRequest: RefinePlanRequest,
+  options?: RequestInit,
+): Promise<RefinePlanResult> => {
+  return customFetch<RefinePlanResult>(getRefinePlanUrl(id), {
+    ...options,
+    method: "POST",
+    headers: { "Content-Type": "application/json", ...options?.headers },
+    body: JSON.stringify(refinePlanRequest),
+  });
+};
+
+export const getRefinePlanMutationOptions = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof refinePlan>>,
+    TError,
+    { id: string; data: BodyType<RefinePlanRequest> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof refinePlan>>,
+  TError,
+  { id: string; data: BodyType<RefinePlanRequest> },
+  TContext
+> => {
+  const mutationKey = ["refinePlan"];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof refinePlan>>,
+    { id: string; data: BodyType<RefinePlanRequest> }
+  > = (props) => {
+    const { id, data } = props ?? {};
+
+    return refinePlan(id, data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type RefinePlanMutationResult = NonNullable<
+  Awaited<ReturnType<typeof refinePlan>>
+>;
+export type RefinePlanMutationBody = BodyType<RefinePlanRequest>;
+export type RefinePlanMutationError = ErrorType<unknown>;
+
+/**
+ * @summary Refine an existing plan via chat message
+ */
+export const useRefinePlan = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof refinePlan>>,
+    TError,
+    { id: string; data: BodyType<RefinePlanRequest> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationResult<
+  Awaited<ReturnType<typeof refinePlan>>,
+  TError,
+  { id: string; data: BodyType<RefinePlanRequest> },
+  TContext
+> => {
+  return useMutation(getRefinePlanMutationOptions(options));
+};
+
+/**
+ * @summary List the in-page chat thread for a course
+ */
+export const getListCourseMessagesUrl = (id: string) => {
+  return `/api/courses/${id}/messages`;
+};
+
+export const listCourseMessages = async (
+  id: string,
+  options?: RequestInit,
+): Promise<CourseMessage[]> => {
+  return customFetch<CourseMessage[]>(getListCourseMessagesUrl(id), {
+    ...options,
+    method: "GET",
+  });
+};
+
+export const getListCourseMessagesQueryKey = (id: string) => {
+  return [`/api/courses/${id}/messages`] as const;
+};
+
+export const getListCourseMessagesQueryOptions = <
+  TData = Awaited<ReturnType<typeof listCourseMessages>>,
+  TError = ErrorType<unknown>,
+>(
+  id: string,
+  options?: {
+    query?: UseQueryOptions<
+      Awaited<ReturnType<typeof listCourseMessages>>,
+      TError,
+      TData
+    >;
+    request?: SecondParameter<typeof customFetch>;
+  },
+) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey = queryOptions?.queryKey ?? getListCourseMessagesQueryKey(id);
+
+  const queryFn: QueryFunction<
+    Awaited<ReturnType<typeof listCourseMessages>>
+  > = ({ signal }) => listCourseMessages(id, { signal, ...requestOptions });
+
+  return {
+    queryKey,
+    queryFn,
+    enabled: !!id,
+    ...queryOptions,
+  } as UseQueryOptions<
+    Awaited<ReturnType<typeof listCourseMessages>>,
+    TError,
+    TData
+  > & { queryKey: QueryKey };
+};
+
+export type ListCourseMessagesQueryResult = NonNullable<
+  Awaited<ReturnType<typeof listCourseMessages>>
+>;
+export type ListCourseMessagesQueryError = ErrorType<unknown>;
+
+/**
+ * @summary List the in-page chat thread for a course
+ */
+
+export function useListCourseMessages<
+  TData = Awaited<ReturnType<typeof listCourseMessages>>,
+  TError = ErrorType<unknown>,
+>(
+  id: string,
+  options?: {
+    query?: UseQueryOptions<
+      Awaited<ReturnType<typeof listCourseMessages>>,
+      TError,
+      TData
+    >;
+    request?: SecondParameter<typeof customFetch>;
+  },
+): UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+  const queryOptions = getListCourseMessagesQueryOptions(id, options);
+
+  const query = useQuery(queryOptions) as UseQueryResult<TData, TError> & {
+    queryKey: QueryKey;
+  };
+
+  return { ...query, queryKey: queryOptions.queryKey };
+}
+
+/**
+ * @summary Append a message to the course thread
+ */
+export const getCreateCourseMessageUrl = (id: string) => {
+  return `/api/courses/${id}/messages`;
+};
+
+export const createCourseMessage = async (
+  id: string,
+  createCourseMessageRequest: CreateCourseMessageRequest,
+  options?: RequestInit,
+): Promise<CourseMessage> => {
+  return customFetch<CourseMessage>(getCreateCourseMessageUrl(id), {
+    ...options,
+    method: "POST",
+    headers: { "Content-Type": "application/json", ...options?.headers },
+    body: JSON.stringify(createCourseMessageRequest),
+  });
+};
+
+export const getCreateCourseMessageMutationOptions = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof createCourseMessage>>,
+    TError,
+    { id: string; data: BodyType<CreateCourseMessageRequest> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof createCourseMessage>>,
+  TError,
+  { id: string; data: BodyType<CreateCourseMessageRequest> },
+  TContext
+> => {
+  const mutationKey = ["createCourseMessage"];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof createCourseMessage>>,
+    { id: string; data: BodyType<CreateCourseMessageRequest> }
+  > = (props) => {
+    const { id, data } = props ?? {};
+
+    return createCourseMessage(id, data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type CreateCourseMessageMutationResult = NonNullable<
+  Awaited<ReturnType<typeof createCourseMessage>>
+>;
+export type CreateCourseMessageMutationBody =
+  BodyType<CreateCourseMessageRequest>;
+export type CreateCourseMessageMutationError = ErrorType<unknown>;
+
+/**
+ * @summary Append a message to the course thread
+ */
+export const useCreateCourseMessage = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof createCourseMessage>>,
+    TError,
+    { id: string; data: BodyType<CreateCourseMessageRequest> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationResult<
+  Awaited<ReturnType<typeof createCourseMessage>>,
+  TError,
+  { id: string; data: BodyType<CreateCourseMessageRequest> },
+  TContext
+> => {
+  return useMutation(getCreateCourseMessageMutationOptions(options));
+};
+
+/**
+ * @summary List the last 50 checkpoints for a course
+ */
+export const getListCourseVersionsUrl = (id: string) => {
+  return `/api/courses/${id}/versions`;
+};
+
+export const listCourseVersions = async (
+  id: string,
+  options?: RequestInit,
+): Promise<CourseVersion[]> => {
+  return customFetch<CourseVersion[]>(getListCourseVersionsUrl(id), {
+    ...options,
+    method: "GET",
+  });
+};
+
+export const getListCourseVersionsQueryKey = (id: string) => {
+  return [`/api/courses/${id}/versions`] as const;
+};
+
+export const getListCourseVersionsQueryOptions = <
+  TData = Awaited<ReturnType<typeof listCourseVersions>>,
+  TError = ErrorType<unknown>,
+>(
+  id: string,
+  options?: {
+    query?: UseQueryOptions<
+      Awaited<ReturnType<typeof listCourseVersions>>,
+      TError,
+      TData
+    >;
+    request?: SecondParameter<typeof customFetch>;
+  },
+) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey = queryOptions?.queryKey ?? getListCourseVersionsQueryKey(id);
+
+  const queryFn: QueryFunction<
+    Awaited<ReturnType<typeof listCourseVersions>>
+  > = ({ signal }) => listCourseVersions(id, { signal, ...requestOptions });
+
+  return {
+    queryKey,
+    queryFn,
+    enabled: !!id,
+    ...queryOptions,
+  } as UseQueryOptions<
+    Awaited<ReturnType<typeof listCourseVersions>>,
+    TError,
+    TData
+  > & { queryKey: QueryKey };
+};
+
+export type ListCourseVersionsQueryResult = NonNullable<
+  Awaited<ReturnType<typeof listCourseVersions>>
+>;
+export type ListCourseVersionsQueryError = ErrorType<unknown>;
+
+/**
+ * @summary List the last 50 checkpoints for a course
+ */
+
+export function useListCourseVersions<
+  TData = Awaited<ReturnType<typeof listCourseVersions>>,
+  TError = ErrorType<unknown>,
+>(
+  id: string,
+  options?: {
+    query?: UseQueryOptions<
+      Awaited<ReturnType<typeof listCourseVersions>>,
+      TError,
+      TData
+    >;
+    request?: SecondParameter<typeof customFetch>;
+  },
+): UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+  const queryOptions = getListCourseVersionsQueryOptions(id, options);
+
+  const query = useQuery(queryOptions) as UseQueryResult<TData, TError> & {
+    queryKey: QueryKey;
+  };
+
+  return { ...query, queryKey: queryOptions.queryKey };
+}
+
+/**
+ * @summary Get a checkpoint with its snapshot data (for read-only preview)
+ */
+export const getGetCourseVersionUrl = (id: string, versionId: string) => {
+  return `/api/courses/${id}/versions/${versionId}`;
+};
+
+export const getCourseVersion = async (
+  id: string,
+  versionId: string,
+  options?: RequestInit,
+): Promise<CourseVersionDetail> => {
+  return customFetch<CourseVersionDetail>(
+    getGetCourseVersionUrl(id, versionId),
+    {
+      ...options,
+      method: "GET",
+    },
+  );
+};
+
+export const getGetCourseVersionQueryKey = (id: string, versionId: string) => {
+  return [`/api/courses/${id}/versions/${versionId}`] as const;
+};
+
+export const getGetCourseVersionQueryOptions = <
+  TData = Awaited<ReturnType<typeof getCourseVersion>>,
+  TError = ErrorType<unknown>,
+>(
+  id: string,
+  versionId: string,
+  options?: {
+    query?: UseQueryOptions<
+      Awaited<ReturnType<typeof getCourseVersion>>,
+      TError,
+      TData
+    >;
+    request?: SecondParameter<typeof customFetch>;
+  },
+) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey =
+    queryOptions?.queryKey ?? getGetCourseVersionQueryKey(id, versionId);
+
+  const queryFn: QueryFunction<
+    Awaited<ReturnType<typeof getCourseVersion>>
+  > = ({ signal }) =>
+    getCourseVersion(id, versionId, { signal, ...requestOptions });
+
+  return {
+    queryKey,
+    queryFn,
+    enabled: !!(id && versionId),
+    ...queryOptions,
+  } as UseQueryOptions<
+    Awaited<ReturnType<typeof getCourseVersion>>,
+    TError,
+    TData
+  > & { queryKey: QueryKey };
+};
+
+export type GetCourseVersionQueryResult = NonNullable<
+  Awaited<ReturnType<typeof getCourseVersion>>
+>;
+export type GetCourseVersionQueryError = ErrorType<unknown>;
+
+/**
+ * @summary Get a checkpoint with its snapshot data (for read-only preview)
+ */
+
+export function useGetCourseVersion<
+  TData = Awaited<ReturnType<typeof getCourseVersion>>,
+  TError = ErrorType<unknown>,
+>(
+  id: string,
+  versionId: string,
+  options?: {
+    query?: UseQueryOptions<
+      Awaited<ReturnType<typeof getCourseVersion>>,
+      TError,
+      TData
+    >;
+    request?: SecondParameter<typeof customFetch>;
+  },
+): UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+  const queryOptions = getGetCourseVersionQueryOptions(id, versionId, options);
+
+  const query = useQuery(queryOptions) as UseQueryResult<TData, TError> & {
+    queryKey: QueryKey;
+  };
+
+  return { ...query, queryKey: queryOptions.queryKey };
+}
+
+/**
+ * @summary Snapshot current state then restore a prior checkpoint
+ */
+export const getRestoreCourseVersionUrl = (id: string, versionId: string) => {
+  return `/api/courses/${id}/versions/${versionId}/restore`;
+};
+
+export const restoreCourseVersion = async (
+  id: string,
+  versionId: string,
+  options?: RequestInit,
+): Promise<RestoreCourseVersion200> => {
+  return customFetch<RestoreCourseVersion200>(
+    getRestoreCourseVersionUrl(id, versionId),
+    {
+      ...options,
+      method: "POST",
+    },
+  );
+};
+
+export const getRestoreCourseVersionMutationOptions = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof restoreCourseVersion>>,
+    TError,
+    { id: string; versionId: string },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof restoreCourseVersion>>,
+  TError,
+  { id: string; versionId: string },
+  TContext
+> => {
+  const mutationKey = ["restoreCourseVersion"];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof restoreCourseVersion>>,
+    { id: string; versionId: string }
+  > = (props) => {
+    const { id, versionId } = props ?? {};
+
+    return restoreCourseVersion(id, versionId, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type RestoreCourseVersionMutationResult = NonNullable<
+  Awaited<ReturnType<typeof restoreCourseVersion>>
+>;
+
+export type RestoreCourseVersionMutationError = ErrorType<unknown>;
+
+/**
+ * @summary Snapshot current state then restore a prior checkpoint
+ */
+export const useRestoreCourseVersion = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof restoreCourseVersion>>,
+    TError,
+    { id: string; versionId: string },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationResult<
+  Awaited<ReturnType<typeof restoreCourseVersion>>,
+  TError,
+  { id: string; versionId: string },
+  TContext
+> => {
+  return useMutation(getRestoreCourseVersionMutationOptions(options));
+};
+
+/**
+ * @summary Get cached health-check result
+ */
+export const getGetCourseHealthUrl = (id: string) => {
+  return `/api/courses/${id}/health`;
+};
+
+export const getCourseHealth = async (
+  id: string,
+  options?: RequestInit,
+): Promise<CourseHealth> => {
+  return customFetch<CourseHealth>(getGetCourseHealthUrl(id), {
+    ...options,
+    method: "GET",
+  });
+};
+
+export const getGetCourseHealthQueryKey = (id: string) => {
+  return [`/api/courses/${id}/health`] as const;
+};
+
+export const getGetCourseHealthQueryOptions = <
+  TData = Awaited<ReturnType<typeof getCourseHealth>>,
+  TError = ErrorType<unknown>,
+>(
+  id: string,
+  options?: {
+    query?: UseQueryOptions<
+      Awaited<ReturnType<typeof getCourseHealth>>,
+      TError,
+      TData
+    >;
+    request?: SecondParameter<typeof customFetch>;
+  },
+) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey = queryOptions?.queryKey ?? getGetCourseHealthQueryKey(id);
+
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof getCourseHealth>>> = ({
+    signal,
+  }) => getCourseHealth(id, { signal, ...requestOptions });
+
+  return {
+    queryKey,
+    queryFn,
+    enabled: !!id,
+    ...queryOptions,
+  } as UseQueryOptions<
+    Awaited<ReturnType<typeof getCourseHealth>>,
+    TError,
+    TData
+  > & { queryKey: QueryKey };
+};
+
+export type GetCourseHealthQueryResult = NonNullable<
+  Awaited<ReturnType<typeof getCourseHealth>>
+>;
+export type GetCourseHealthQueryError = ErrorType<unknown>;
+
+/**
+ * @summary Get cached health-check result
+ */
+
+export function useGetCourseHealth<
+  TData = Awaited<ReturnType<typeof getCourseHealth>>,
+  TError = ErrorType<unknown>,
+>(
+  id: string,
+  options?: {
+    query?: UseQueryOptions<
+      Awaited<ReturnType<typeof getCourseHealth>>,
+      TError,
+      TData
+    >;
+    request?: SecondParameter<typeof customFetch>;
+  },
+): UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+  const queryOptions = getGetCourseHealthQueryOptions(id, options);
+
+  const query = useQuery(queryOptions) as UseQueryResult<TData, TError> & {
+    queryKey: QueryKey;
+  };
+
+  return { ...query, queryKey: queryOptions.queryKey };
+}
+
+/**
+ * @summary Re-run health check (debounced server-side) and return result
+ */
+export const getRunCourseHealthUrl = (id: string) => {
+  return `/api/courses/${id}/health`;
+};
+
+export const runCourseHealth = async (
+  id: string,
+  options?: RequestInit,
+): Promise<CourseHealth> => {
+  return customFetch<CourseHealth>(getRunCourseHealthUrl(id), {
+    ...options,
+    method: "POST",
+  });
+};
+
+export const getRunCourseHealthMutationOptions = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof runCourseHealth>>,
+    TError,
+    { id: string },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof runCourseHealth>>,
+  TError,
+  { id: string },
+  TContext
+> => {
+  const mutationKey = ["runCourseHealth"];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof runCourseHealth>>,
+    { id: string }
+  > = (props) => {
+    const { id } = props ?? {};
+
+    return runCourseHealth(id, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type RunCourseHealthMutationResult = NonNullable<
+  Awaited<ReturnType<typeof runCourseHealth>>
+>;
+
+export type RunCourseHealthMutationError = ErrorType<unknown>;
+
+/**
+ * @summary Re-run health check (debounced server-side) and return result
+ */
+export const useRunCourseHealth = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof runCourseHealth>>,
+    TError,
+    { id: string },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationResult<
+  Awaited<ReturnType<typeof runCourseHealth>>,
+  TError,
+  { id: string },
+  TContext
+> => {
+  return useMutation(getRunCourseHealthMutationOptions(options));
 };
 
 /**

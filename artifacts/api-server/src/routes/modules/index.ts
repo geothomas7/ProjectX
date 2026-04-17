@@ -2,6 +2,7 @@ import { Router, type IRouter } from "express";
 import { db, modulesTable, pagesTable, coursesTable } from "@workspace/db";
 import { eq, and, asc } from "drizzle-orm";
 import { requireAuth } from "../../lib/auth";
+import { scheduleSnapshot } from "../../lib/snapshot";
 
 const router: IRouter = Router();
 type AuthReq = typeof import("express").request & { userId: string };
@@ -45,6 +46,7 @@ router.post("/courses/:courseId/modules", requireAuth, async (req, res): Promise
     return;
   }
   const [mod] = await db.insert(modulesTable).values({ courseId, title, objective, sortOrder: sortOrder ?? 0, status: "queued" }).returning();
+  scheduleSnapshot({ courseId, userId, label: "Module added" });
   res.json({ id: mod.id, courseId: mod.courseId, title: mod.title, objective: mod.objective, sortOrder: mod.sortOrder, status: mod.status, createdAt: mod.createdAt });
 });
 
@@ -68,6 +70,7 @@ router.patch("/courses/:courseId/modules/:moduleId", requireAuth, async (req, re
     res.status(404).json({ error: "Module not found" });
     return;
   }
+  scheduleSnapshot({ courseId, userId, label: "Module updated" });
   res.json({ id: mod.id, courseId: mod.courseId, title: mod.title, objective: mod.objective, sortOrder: mod.sortOrder, status: mod.status, createdAt: mod.createdAt });
 });
 
@@ -81,6 +84,7 @@ router.delete("/courses/:courseId/modules/:moduleId", requireAuth, async (req, r
     return;
   }
   await db.delete(modulesTable).where(and(eq(modulesTable.id, moduleId), eq(modulesTable.courseId, courseId)));
+  scheduleSnapshot({ courseId, userId, label: "Module deleted" });
   res.sendStatus(204);
 });
 

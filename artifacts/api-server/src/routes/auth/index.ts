@@ -71,7 +71,24 @@ router.get("/auth/me", requireAuth, async (req, res): Promise<void> => {
     res.status(401).json({ error: "User not found" });
     return;
   }
-  res.json({ id: user.id, email: user.email, fullName: user.fullName, orgName: user.orgName, createdAt: user.createdAt });
+  res.json({ id: user.id, email: user.email, fullName: user.fullName, orgName: user.orgName, logoUrl: user.logoUrl, primaryColor: user.primaryColor, accentColor: user.accentColor, createdAt: user.createdAt });
+});
+
+router.patch("/auth/me", requireAuth, async (req, res): Promise<void> => {
+  const userId = (req as typeof req & { userId: string }).userId;
+  const { fullName, orgName, logoUrl, primaryColor, accentColor } = req.body || {};
+  const updateData: Record<string, unknown> = {};
+  if (fullName !== undefined) updateData.fullName = fullName;
+  if (orgName !== undefined) updateData.orgName = orgName;
+  if (logoUrl !== undefined) updateData.logoUrl = logoUrl;
+  if (primaryColor !== undefined) updateData.primaryColor = primaryColor;
+  if (accentColor !== undefined) updateData.accentColor = accentColor;
+  const [user] = await db.update(usersTable).set(updateData).where(eq(usersTable.id, userId)).returning();
+  if (!user) {
+    res.status(404).json({ error: "User not found" });
+    return;
+  }
+  res.json({ id: user.id, email: user.email, fullName: user.fullName, orgName: user.orgName, logoUrl: user.logoUrl, primaryColor: user.primaryColor, accentColor: user.accentColor, createdAt: user.createdAt });
 });
 
 export default router;

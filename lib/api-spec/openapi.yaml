@@ -49,6 +49,25 @@ paths:
                 $ref: "#/components/schemas/UserProfile"
         "401":
           description: Unauthorized
+    patch:
+      operationId: updateMe
+      tags: [auth]
+      summary: Update current user profile (incl. branding)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateUserRequest"
+      responses:
+        "200":
+          description: Updated user profile
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UserProfile"
+        "401":
+          description: Unauthorized
 
   /courses:
     get:
@@ -183,6 +202,184 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/QualityReport"
+
+  /courses/{id}/refine-plan:
+    post:
+      operationId: refinePlan
+      tags: [courses]
+      summary: Refine an existing plan via chat message
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RefinePlanRequest"
+      responses:
+        "200":
+          description: Plan refined; new plan and message returned
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RefinePlanResult"
+
+  /courses/{id}/messages:
+    get:
+      operationId: listCourseMessages
+      tags: [courses]
+      summary: List the in-page chat thread for a course
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Messages
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/CourseMessage"
+    post:
+      operationId: createCourseMessage
+      tags: [courses]
+      summary: Append a message to the course thread
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateCourseMessageRequest"
+      responses:
+        "200":
+          description: Created message
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CourseMessage"
+
+  /courses/{id}/versions:
+    get:
+      operationId: listCourseVersions
+      tags: [courses]
+      summary: List the last 50 checkpoints for a course
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Versions
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/CourseVersion"
+
+  /courses/{id}/versions/{versionId}:
+    get:
+      operationId: getCourseVersion
+      tags: [courses]
+      summary: Get a checkpoint with its snapshot data (for read-only preview)
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: versionId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Version with snapshot
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CourseVersionDetail"
+
+  /courses/{id}/versions/{versionId}/restore:
+    post:
+      operationId: restoreCourseVersion
+      tags: [courses]
+      summary: Snapshot current state then restore a prior checkpoint
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: versionId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Restored
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok:
+                    type: boolean
+                required: [ok]
+
+  /courses/{id}/health:
+    get:
+      operationId: getCourseHealth
+      tags: [courses]
+      summary: Get cached health-check result
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Cached health
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CourseHealth"
+    post:
+      operationId: runCourseHealth
+      tags: [courses]
+      summary: Re-run health check (debounced server-side) and return result
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: New health
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CourseHealth"
 
   /courses/{id}/export-scorm:
     get:
@@ -517,9 +714,29 @@ components:
           type: ["string", "null"]
         orgName:
           type: ["string", "null"]
+        logoUrl:
+          type: ["string", "null"]
+        primaryColor:
+          type: string
+        accentColor:
+          type: string
         createdAt:
           type: string
-      required: [id, email]
+      required: [id, email, primaryColor, accentColor]
+
+    UpdateUserRequest:
+      type: object
+      properties:
+        fullName:
+          type: string
+        orgName:
+          type: string
+        logoUrl:
+          type: string
+        primaryColor:
+          type: string
+        accentColor:
+          type: string
 
     Course:
       type: object
@@ -539,6 +756,10 @@ components:
           type: string
         courseBrief:
           type: object
+        courseHealth:
+          type: ["object", "null"]
+        pendingClarifyingQuestion:
+          type: ["string", "null"]
         createdAt:
           type: string
         updatedAt:
@@ -567,6 +788,10 @@ components:
           type: string
         courseBrief:
           type: object
+        courseHealth:
+          type: ["object", "null"]
+        pendingClarifyingQuestion:
+          type: ["string", "null"]
         createdAt:
           type: string
         updatedAt:
@@ -742,7 +967,7 @@ components:
         courseLength:
           type: string
           enum: [quick, standard, comprehensive]
-      required: [prompt, audienceLevel, courseLength]
+      required: [prompt]
 
     UpdateCourseRequest:
       type: object
@@ -833,3 +1058,105 @@ components:
           type: string
           enum: [up, down]
       required: [direction]
+
+    CourseMessage:
+      type: object
+      properties:
+        id:
+          type: string
+        courseId:
+          type: string
+        role:
+          type: string
+          enum: [user, assistant, system]
+        content:
+          type: string
+        kind:
+          type: string
+          enum: [chat, clarifying_question, system_event]
+        createdAt:
+          type: string
+      required: [id, courseId, role, content, kind, createdAt]
+
+    CreateCourseMessageRequest:
+      type: object
+      properties:
+        role:
+          type: string
+          enum: [user, assistant, system]
+        content:
+          type: string
+        kind:
+          type: string
+          enum: [chat, clarifying_question, system_event]
+      required: [role, content]
+
+    RefinePlanRequest:
+      type: object
+      properties:
+        message:
+          type: string
+      required: [message]
+
+    RefinePlanResult:
+      type: object
+      properties:
+        ok:
+          type: boolean
+        assistantMessage:
+          type: string
+        clarifyingQuestion:
+          type: ["string", "null"]
+      required: [ok, assistantMessage]
+
+    CourseVersion:
+      type: object
+      properties:
+        id:
+          type: string
+        courseId:
+          type: string
+        version:
+          type: integer
+        label:
+          type: string
+        publishedAt:
+          type: string
+      required: [id, courseId, version, label, publishedAt]
+
+    CourseVersionDetail:
+      type: object
+      properties:
+        id:
+          type: string
+        courseId:
+          type: string
+        version:
+          type: integer
+        label:
+          type: string
+        publishedAt:
+          type: string
+        snapshot:
+          type: object
+          additionalProperties: true
+      required: [id, courseId, version, label, publishedAt, snapshot]
+
+    CourseHealth:
+      type: object
+      properties:
+        score:
+          type: integer
+        warningCount:
+          type: integer
+        failureCount:
+          type: integer
+        lastCheckedAt:
+          type: ["string", "null"]
+        checks:
+          type: array
+          items:
+            type: object
+        summary:
+          type: string
+      required: [score, warningCount, failureCount, checks, summary]

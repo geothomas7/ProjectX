@@ -6,6 +6,7 @@
  * OpenAPI spec version: 0.1.0
  */
 import type { CourseCourseBrief } from "./courseCourseBrief";
+import type { CourseCourseHealth } from "./courseCourseHealth";
 import type { CourseStatus } from "./courseStatus";
 
 export interface Course {
@@ -17,6 +18,10 @@ export interface Course {
   status: CourseStatus;
   template: string;
   courseBrief: CourseCourseBrief;
+  /** @nullable */
+  courseHealth?: CourseCourseHealth;
+  /** @nullable */
+  pendingClarifyingQuestion?: string | null;
   createdAt: string;
   updatedAt: string;
   /** @nullable */

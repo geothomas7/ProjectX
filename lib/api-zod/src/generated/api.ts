@@ -23,6 +23,31 @@ export const GetMeResponse = zod.object({
   email: zod.string(),
   fullName: zod.string().nullish(),
   orgName: zod.string().nullish(),
+  logoUrl: zod.string().nullish(),
+  primaryColor: zod.string(),
+  accentColor: zod.string(),
+  createdAt: zod.string().optional(),
+});
+
+/**
+ * @summary Update current user profile (incl. branding)
+ */
+export const UpdateMeBody = zod.object({
+  fullName: zod.string().optional(),
+  orgName: zod.string().optional(),
+  logoUrl: zod.string().optional(),
+  primaryColor: zod.string().optional(),
+  accentColor: zod.string().optional(),
+});
+
+export const UpdateMeResponse = zod.object({
+  id: zod.string(),
+  email: zod.string(),
+  fullName: zod.string().nullish(),
+  orgName: zod.string().nullish(),
+  logoUrl: zod.string().nullish(),
+  primaryColor: zod.string(),
+  accentColor: zod.string(),
   createdAt: zod.string().optional(),
 });
 
@@ -44,6 +69,8 @@ export const ListCoursesResponseItem = zod.object({
   ]),
   template: zod.string(),
   courseBrief: zod.object({}).passthrough(),
+  courseHealth: zod.object({}).passthrough().nullish(),
+  pendingClarifyingQuestion: zod.string().nullish(),
   createdAt: zod.string(),
   updatedAt: zod.string(),
   publishedAt: zod.string().nullish(),
@@ -55,8 +82,8 @@ export const ListCoursesResponse = zod.array(ListCoursesResponseItem);
  */
 export const PlanCourseBody = zod.object({
   prompt: zod.string(),
-  audienceLevel: zod.enum(["beginner", "intermediate", "advanced"]),
-  courseLength: zod.enum(["quick", "standard", "comprehensive"]),
+  audienceLevel: zod.enum(["beginner", "intermediate", "advanced"]).optional(),
+  courseLength: zod.enum(["quick", "standard", "comprehensive"]).optional(),
 });
 
 export const PlanCourseResponse = zod.object({
@@ -112,6 +139,8 @@ export const GetCourseResponse = zod
     ]),
     template: zod.string(),
     courseBrief: zod.object({}).passthrough().optional(),
+    courseHealth: zod.object({}).passthrough().nullish(),
+    pendingClarifyingQuestion: zod.string().nullish(),
     createdAt: zod.string(),
     updatedAt: zod.string(),
     publishedAt: zod.string().nullish(),
@@ -170,6 +199,8 @@ export const UpdateCourseResponse = zod.object({
   ]),
   template: zod.string(),
   courseBrief: zod.object({}).passthrough(),
+  courseHealth: zod.object({}).passthrough().nullish(),
+  pendingClarifyingQuestion: zod.string().nullish(),
   createdAt: zod.string(),
   updatedAt: zod.string(),
   publishedAt: zod.string().nullish(),
@@ -217,6 +248,143 @@ export const ReviewCourseResponse = zod.object({
   checks: zod.array(zod.object({}).passthrough()),
   estimatedDurationMinutes: zod.number(),
   overallStatus: zod.string(),
+  summary: zod.string(),
+});
+
+/**
+ * @summary Refine an existing plan via chat message
+ */
+export const RefinePlanParams = zod.object({
+  id: zod.coerce.string(),
+});
+
+export const RefinePlanBody = zod.object({
+  message: zod.string(),
+});
+
+export const RefinePlanResponse = zod.object({
+  ok: zod.boolean(),
+  assistantMessage: zod.string(),
+  clarifyingQuestion: zod.string().nullish(),
+});
+
+/**
+ * @summary List the in-page chat thread for a course
+ */
+export const ListCourseMessagesParams = zod.object({
+  id: zod.coerce.string(),
+});
+
+export const ListCourseMessagesResponseItem = zod.object({
+  id: zod.string(),
+  courseId: zod.string(),
+  role: zod.enum(["user", "assistant", "system"]),
+  content: zod.string(),
+  kind: zod.enum(["chat", "clarifying_question", "system_event"]),
+  createdAt: zod.string(),
+});
+export const ListCourseMessagesResponse = zod.array(
+  ListCourseMessagesResponseItem,
+);
+
+/**
+ * @summary Append a message to the course thread
+ */
+export const CreateCourseMessageParams = zod.object({
+  id: zod.coerce.string(),
+});
+
+export const CreateCourseMessageBody = zod.object({
+  role: zod.enum(["user", "assistant", "system"]),
+  content: zod.string(),
+  kind: zod.enum(["chat", "clarifying_question", "system_event"]).optional(),
+});
+
+export const CreateCourseMessageResponse = zod.object({
+  id: zod.string(),
+  courseId: zod.string(),
+  role: zod.enum(["user", "assistant", "system"]),
+  content: zod.string(),
+  kind: zod.enum(["chat", "clarifying_question", "system_event"]),
+  createdAt: zod.string(),
+});
+
+/**
+ * @summary List the last 50 checkpoints for a course
+ */
+export const ListCourseVersionsParams = zod.object({
+  id: zod.coerce.string(),
+});
+
+export const ListCourseVersionsResponseItem = zod.object({
+  id: zod.string(),
+  courseId: zod.string(),
+  version: zod.number(),
+  label: zod.string(),
+  publishedAt: zod.string(),
+});
+export const ListCourseVersionsResponse = zod.array(
+  ListCourseVersionsResponseItem,
+);
+
+/**
+ * @summary Get a checkpoint with its snapshot data (for read-only preview)
+ */
+export const GetCourseVersionParams = zod.object({
+  id: zod.coerce.string(),
+  versionId: zod.coerce.string(),
+});
+
+export const GetCourseVersionResponse = zod.object({
+  id: zod.string(),
+  courseId: zod.string(),
+  version: zod.number(),
+  label: zod.string(),
+  publishedAt: zod.string(),
+  snapshot: zod.record(zod.string(), zod.unknown()),
+});
+
+/**
+ * @summary Snapshot current state then restore a prior checkpoint
+ */
+export const RestoreCourseVersionParams = zod.object({
+  id: zod.coerce.string(),
+  versionId: zod.coerce.string(),
+});
+
+export const RestoreCourseVersionResponse = zod.object({
+  ok: zod.boolean(),
+});
+
+/**
+ * @summary Get cached health-check result
+ */
+export const GetCourseHealthParams = zod.object({
+  id: zod.coerce.string(),
+});
+
+export const GetCourseHealthResponse = zod.object({
+  score: zod.number(),
+  warningCount: zod.number(),
+  failureCount: zod.number(),
+  lastCheckedAt: zod.string().nullish(),
+  checks: zod.array(zod.object({}).passthrough()),
+  summary: zod.string(),
+});
+
+/**
+ * @summary Re-run health check (debounced server-side) and return result
+ */
+export const RunCourseHealthParams = zod.object({
+  id: zod.coerce.string(),
+});
+
+export const RunCourseHealthResponse = zod.object({
+  score: zod.number(),
+  warningCount: zod.number(),
+  failureCount: zod.number(),
+  lastCheckedAt: zod.string().nullish(),
+  checks: zod.array(zod.object({}).passthrough()),
   summary: zod.string(),
 });
 

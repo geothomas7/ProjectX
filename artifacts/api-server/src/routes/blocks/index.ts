@@ -2,17 +2,18 @@ import { Router, type IRouter } from "express";
 import { db, blocksTable, pagesTable, modulesTable, coursesTable } from "@workspace/db";
 import { eq, and, asc, gte, gt, lt, sql } from "drizzle-orm";
 import { requireAuth } from "../../lib/auth";
+import { scheduleSnapshot } from "../../lib/snapshot";
 
 const router: IRouter = Router();
 type AuthReq = typeof import("express").request & { userId: string };
 
-async function verifyPageAccess(userId: string, pageId: string): Promise<boolean> {
+async function verifyPageAccess(userId: string, pageId: string): Promise<{ ok: boolean; courseId?: string }> {
   const [page] = await db.select().from(pagesTable).where(eq(pagesTable.id, pageId));
-  if (!page) return false;
+  if (!page) return { ok: false };
   const [mod] = await db.select().from(modulesTable).where(eq(modulesTable.id, page.moduleId));
-  if (!mod) return false;
+  if (!mod) return { ok: false };
   const [course] = await db.select().from(coursesTable).where(and(eq(coursesTable.id, mod.courseId), eq(coursesTable.userId, userId)));
-  return !!course;
+  return { ok: !!course, courseId: course?.id };
 }
 
 router.get("/pages/:pageId/blocks", async (req, res): Promise<void> => {
@@ -37,7 +38,7 @@ router.get("/pages/:pageId/blocks", async (req, res): Promise<void> => {
 router.post("/pages/:pageId/blocks", requireAuth, async (req, res): Promise<void> => {
   const userId = (req as unknown as AuthReq).userId;
   const pageId = Array.isArray(req.params.pageId) ? req.params.pageId[0] : req.params.pageId;
-  const hasAccess = await verifyPageAccess(userId, pageId);
+  const access = await verifyPageAccess(userId, pageId); const hasAccess = access.ok;
   if (!hasAccess) {
     res.status(404).json({ error: "Page not found" });
     return;
@@ -54,6 +55,7 @@ router.post("/pages/:pageId/blocks", requireAuth, async (req, res): Promise<void
       .where(and(eq(blocksTable.pageId, pageId), gte(blocksTable.sortOrder, insertAt)));
   }
   const [block] = await db.insert(blocksTable).values({ pageId, type, content, sortOrder: insertAt }).returning();
+  if (access.courseId) scheduleSnapshot({ courseId: access.courseId, userId, label: "Block added" });
   res.json({ id: block.id, pageId: block.pageId, type: block.type, content: block.content, sortOrder: block.sortOrder, createdAt: block.createdAt, updatedAt: block.updatedAt });
 });
 
@@ -65,7 +67,7 @@ router.patch("/blocks/:blockId", requireAuth, async (req, res): Promise<void> =>
     res.status(404).json({ error: "Block not found" });
     return;
   }
-  const hasAccess = await verifyPageAccess(userId, block.pageId);
+  const access = await verifyPageAccess(userId, block.pageId); const hasAccess = access.ok;
   if (!hasAccess) {
     res.status(403).json({ error: "Forbidden" });
     return;
@@ -76,6 +78,7 @@ router.patch("/blocks/:blockId", requireAuth, async (req, res): Promise<void> =>
     return;
   }
   const [updated] = await db.update(blocksTable).set({ content }).where(eq(blocksTable.id, blockId)).returning();
+  if (access.courseId) scheduleSnapshot({ courseId: access.courseId, userId, label: "Block edited" });
   res.json({ id: updated.id, pageId: updated.pageId, type: updated.type, content: updated.content, sortOrder: updated.sortOrder, createdAt: updated.createdAt, updatedAt: updated.updatedAt });
 });
 
@@ -87,12 +90,13 @@ router.delete("/blocks/:blockId", requireAuth, async (req, res): Promise<void> =
     res.status(404).json({ error: "Block not found" });
     return;
   }
-  const hasAccess = await verifyPageAccess(userId, block.pageId);
+  const access = await verifyPageAccess(userId, block.pageId); const hasAccess = access.ok;
   if (!hasAccess) {
     res.status(403).json({ error: "Forbidden" });
     return;
   }
   await db.delete(blocksTable).where(eq(blocksTable.id, blockId));
+  if (access.courseId) scheduleSnapshot({ courseId: access.courseId, userId, label: "Block deleted" });
   res.sendStatus(204);
 });
 
@@ -104,7 +108,7 @@ router.post("/blocks/:blockId/move", requireAuth, async (req, res): Promise<void
     res.status(404).json({ error: "Block not found" });
     return;
   }
-  const hasAccess = await verifyPageAccess(userId, block.pageId);
+  const access = await verifyPageAccess(userId, block.pageId); const hasAccess = access.ok;
   if (!hasAccess) {
     res.status(403).json({ error: "Forbidden" });
     return;
@@ -121,6 +125,7 @@ router.post("/blocks/:blockId/move", requireAuth, async (req, res): Promise<void
     await db.update(blocksTable).set({ sortOrder: next.sortOrder }).where(eq(blocksTable.id, block.id));
     await db.update(blocksTable).set({ sortOrder: block.sortOrder }).where(eq(blocksTable.id, next.id));
   }
+  if (access.courseId) scheduleSnapshot({ courseId: access.courseId, userId, label: "Block reordered" });
   res.json({ ok: true });
 });
 

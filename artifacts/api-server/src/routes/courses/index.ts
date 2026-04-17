@@ -1,9 +1,10 @@
 import { Router, type IRouter } from "express";
-import { db, coursesTable, modulesTable, pagesTable, blocksTable } from "@workspace/db";
-import { eq, and, asc } from "drizzle-orm";
+import { db, coursesTable, modulesTable, pagesTable, blocksTable, courseMessagesTable, courseVersionsTable, usersTable } from "@workspace/db";
+import { eq, and, asc, desc } from "drizzle-orm";
 import { requireAuth } from "../../lib/auth";
-import { generateCoursePlan, generateModuleContent, generateQualityReview } from "../../lib/claude";
+import { generateCoursePlan, generateModuleContent, generateQualityReview, refineCoursePlan } from "../../lib/claude";
 import { buildScormPackage } from "../../lib/scorm";
+import { snapshotCourse, restoreCourseSnapshot } from "../../lib/snapshot";
 
 const router: IRouter = Router();
 
@@ -20,6 +21,8 @@ router.get("/courses", requireAuth, async (req, res): Promise<void> => {
     status: c.status,
     template: c.template,
     courseBrief: c.courseBrief,
+    courseHealth: c.courseHealth,
+    pendingClarifyingQuestion: c.pendingClarifyingQuestion,
     createdAt: c.createdAt,
     updatedAt: c.updatedAt,
     publishedAt: c.publishedAt,
@@ -28,18 +31,20 @@ router.get("/courses", requireAuth, async (req, res): Promise<void> => {
 
 router.post("/courses", requireAuth, async (req, res): Promise<void> => {
   const userId = (req as unknown as AuthReq).userId;
-  const { prompt, audienceLevel, courseLength } = req.body;
-  if (!prompt || !audienceLevel || !courseLength) {
-    res.status(400).json({ error: "prompt, audienceLevel, and courseLength are required" });
+  const { prompt } = req.body;
+  if (!prompt) {
+    res.status(400).json({ error: "prompt is required" });
     return;
   }
 
-  const plan = await generateCoursePlan({ prompt, audienceLevel, courseLength });
+  const [user] = await db.select().from(usersTable).where(eq(usersTable.id, userId));
+  const plan = await generateCoursePlan({ prompt, brief: user?.orgName ? { orgName: user.orgName } : undefined });
 
   const courseBrief = {
     prompt,
-    audienceLevel,
-    courseLength,
+    audienceLevel: plan.inferredAudienceLevel,
+    courseLength: plan.inferredCourseLength,
+    style: plan.inferredStyle,
     title: plan.title,
     description: plan.description,
     estimatedDurationMinutes: plan.estimatedDurationMinutes,
@@ -47,6 +52,7 @@ router.post("/courses", requireAuth, async (req, res): Promise<void> => {
     assessment: plan.assessment,
     recommendedTone: plan.recommendedTone,
     audience: plan.audience,
+    branding: user ? { logoUrl: user.logoUrl, primaryColor: user.primaryColor, accentColor: user.accentColor, orgName: user.orgName } : undefined,
   };
 
   const [course] = await db.insert(coursesTable).values({
@@ -56,6 +62,7 @@ router.post("/courses", requireAuth, async (req, res): Promise<void> => {
     status: "planning",
     courseBrief,
     template: "professional",
+    pendingClarifyingQuestion: plan.clarifyingQuestion,
   }).returning();
 
   const moduleIds: string[] = [];
@@ -84,6 +91,8 @@ router.post("/courses", requireAuth, async (req, res): Promise<void> => {
 
   const allPages = await Promise.all(modules.map(m => db.select().from(pagesTable).where(eq(pagesTable.moduleId, m.id)).orderBy(asc(pagesTable.sortOrder))));
 
+  await snapshotCourse({ courseId: course.id, userId, label: "Initial plan" });
+
   res.json({
     courseId: course.id,
     title: course.title,
@@ -98,12 +107,17 @@ router.post("/courses", requireAuth, async (req, res): Promise<void> => {
     })),
     assessment: plan.assessment,
     recommendedTone: plan.recommendedTone,
+    inferredAudienceLevel: plan.inferredAudienceLevel,
+    inferredCourseLength: plan.inferredCourseLength,
+    inferredStyle: plan.inferredStyle,
+    clarifyingQuestion: plan.clarifyingQuestion,
   });
 });
 
-router.get("/courses/:id", async (req, res): Promise<void> => {
+router.get("/courses/:id", requireAuth, async (req, res): Promise<void> => {
+  const userId = (req as unknown as AuthReq).userId;
   const id = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
-  const [course] = await db.select().from(coursesTable).where(eq(coursesTable.id, id));
+  const [course] = await db.select().from(coursesTable).where(and(eq(coursesTable.id, id), eq(coursesTable.userId, userId)));
   if (!course) {
     res.status(404).json({ error: "Course not found" });
     return;
@@ -129,6 +143,8 @@ router.get("/courses/:id", async (req, res): Promise<void> => {
     status: course.status,
     template: course.template,
     courseBrief: course.courseBrief,
+    courseHealth: course.courseHealth,
+    pendingClarifyingQuestion: course.pendingClarifyingQuestion,
     createdAt: course.createdAt,
     updatedAt: course.updatedAt,
     publishedAt: course.publishedAt,
@@ -152,6 +168,9 @@ router.patch("/courses/:id", requireAuth, async (req, res): Promise<void> => {
   if (template !== undefined) updateData.template = template;
   if (courseBrief !== undefined) updateData.courseBrief = courseBrief;
   const [updated] = await db.update(coursesTable).set(updateData).where(eq(coursesTable.id, id)).returning();
+  if (title !== undefined || courseBrief !== undefined) {
+    await snapshotCourse({ courseId: id, userId, label: title !== undefined ? `Renamed to "${title}"` : "Brief edited" });
+  }
   res.json({
     id: updated.id,
     userId: updated.userId,
@@ -160,6 +179,8 @@ router.patch("/courses/:id", requireAuth, async (req, res): Promise<void> => {
     status: updated.status,
     template: updated.template,
     courseBrief: updated.courseBrief,
+    courseHealth: updated.courseHealth,
+    pendingClarifyingQuestion: updated.pendingClarifyingQuestion,
     createdAt: updated.createdAt,
     updatedAt: updated.updatedAt,
     publishedAt: updated.publishedAt,
@@ -209,13 +230,18 @@ router.post("/courses/:id/generate", requireAuth, async (req, res): Promise<void
       try {
         await db.update(modulesTable).set({ status: "generating" }).where(eq(modulesTable.id, mod.id));
         const pages = await db.select().from(pagesTable).where(eq(pagesTable.moduleId, mod.id)).orderBy(asc(pagesTable.sortOrder));
-        const generatedPages = await generateModuleContent({
+        const result = await generateModuleContent({
           courseBrief: brief,
           module: { title: mod.title, objective: mod.objective || "", pages: pages.map(p => p.title) },
           outcomes,
           audienceLevel,
           tone: tone || "professional",
         });
+        const generatedPages = result.pages;
+        if (result.clarifyingQuestion) {
+          await db.update(coursesTable).set({ pendingClarifyingQuestion: result.clarifyingQuestion }).where(eq(coursesTable.id, id));
+          await db.insert(courseMessagesTable).values({ courseId: id, role: "assistant", content: result.clarifyingQuestion, kind: "clarifying_question" });
+        }
 
         for (const genPage of generatedPages) {
           const matchingPage = pages.find(p => p.title === genPage.title) || pages[generatedPages.indexOf(genPage)];
@@ -237,6 +263,7 @@ router.post("/courses/:id/generate", requireAuth, async (req, res): Promise<void
       }
     }
     await db.update(coursesTable).set({ status: "review" }).where(eq(coursesTable.id, id));
+    await snapshotCourse({ courseId: id, userId, label: "Modules generated" });
   });
 });
 
@@ -295,6 +322,164 @@ router.get("/courses/:id/export-scorm", requireAuth, async (req, res): Promise<v
   res.setHeader("Content-Type", "application/zip");
   res.setHeader("Content-Disposition", `attachment; filename="${safeTitle}-scorm.zip"`);
   res.send(zipBuffer);
+});
+
+// === Messages ===
+router.get("/courses/:id/messages", requireAuth, async (req, res): Promise<void> => {
+  const userId = (req as unknown as AuthReq).userId;
+  const id = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
+  const [course] = await db.select().from(coursesTable).where(and(eq(coursesTable.id, id), eq(coursesTable.userId, userId)));
+  if (!course) { res.status(404).json({ error: "Course not found" }); return; }
+  const messages = await db.select().from(courseMessagesTable).where(eq(courseMessagesTable.courseId, id)).orderBy(asc(courseMessagesTable.createdAt));
+  res.json(messages);
+});
+
+router.post("/courses/:id/messages", requireAuth, async (req, res): Promise<void> => {
+  const userId = (req as unknown as AuthReq).userId;
+  const id = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
+  const [course] = await db.select().from(coursesTable).where(and(eq(coursesTable.id, id), eq(coursesTable.userId, userId)));
+  if (!course) { res.status(404).json({ error: "Course not found" }); return; }
+  const { role, content, kind } = req.body;
+  if (!role || !content) { res.status(400).json({ error: "role and content are required" }); return; }
+  const [msg] = await db.insert(courseMessagesTable).values({ courseId: id, role, content, kind: kind || "chat" }).returning();
+  res.json(msg);
+});
+
+// === Refine plan ===
+router.post("/courses/:id/refine-plan", requireAuth, async (req, res): Promise<void> => {
+  const userId = (req as unknown as AuthReq).userId;
+  const id = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
+  const { message } = req.body;
+  if (!message) { res.status(400).json({ error: "message is required" }); return; }
+  const [course] = await db.select().from(coursesTable).where(and(eq(coursesTable.id, id), eq(coursesTable.userId, userId)));
+  if (!course) { res.status(404).json({ error: "Course not found" }); return; }
+
+  await db.insert(courseMessagesTable).values({ courseId: id, role: "user", content: message, kind: "chat" });
+  const thread = await db.select().from(courseMessagesTable).where(eq(courseMessagesTable.courseId, id)).orderBy(asc(courseMessagesTable.createdAt));
+
+  const brief = course.courseBrief as Record<string, unknown>;
+  const modulesCur = await db.select().from(modulesTable).where(eq(modulesTable.courseId, id)).orderBy(asc(modulesTable.sortOrder));
+  const modulesWithPages = await Promise.all(modulesCur.map(async (m) => {
+    const pages = await db.select().from(pagesTable).where(eq(pagesTable.moduleId, m.id)).orderBy(asc(pagesTable.sortOrder));
+    return { title: m.title, objective: m.objective || "", pages: pages.map(p => ({ title: p.title, description: "" })) };
+  }));
+
+  const refined = await refineCoursePlan({
+    courseBrief: brief,
+    currentPlan: {
+      title: course.title,
+      description: course.description || "",
+      learningOutcomes: (brief.learningOutcomes as string[]) || [],
+      modules: modulesWithPages,
+      recommendedTone: (brief.recommendedTone as string) || "professional",
+    },
+    message,
+    thread: thread.slice(0, -1).map(t => ({ role: t.role, content: t.content })),
+  });
+
+  if (!refined.clarifyingQuestion) {
+    // Apply changes: update title/description, learningOutcomes in brief, replace modules/pages.
+    const newBrief = { ...brief, title: refined.title, description: refined.description, learningOutcomes: refined.learningOutcomes, recommendedTone: refined.recommendedTone };
+    await db.update(coursesTable).set({ title: refined.title, description: refined.description, courseBrief: newBrief }).where(eq(coursesTable.id, id));
+    await db.delete(modulesTable).where(eq(modulesTable.courseId, id));
+    for (let i = 0; i < refined.modules.length; i++) {
+      const m = refined.modules[i];
+      const [createdMod] = await db.insert(modulesTable).values({ courseId: id, title: m.title, objective: m.objective, sortOrder: i, status: "queued" }).returning();
+      for (let j = 0; j < m.pages.length; j++) {
+        await db.insert(pagesTable).values({ moduleId: createdMod.id, title: m.pages[j].title, sortOrder: j });
+      }
+    }
+    await snapshotCourse({ courseId: id, userId, label: "Plan refined via chat" });
+  }
+
+  await db.insert(courseMessagesTable).values({ courseId: id, role: "assistant", content: refined.assistantMessage, kind: refined.clarifyingQuestion ? "clarifying_question" : "chat" });
+  if (refined.clarifyingQuestion) {
+    await db.update(coursesTable).set({ pendingClarifyingQuestion: refined.clarifyingQuestion }).where(eq(coursesTable.id, id));
+  } else {
+    await db.update(coursesTable).set({ pendingClarifyingQuestion: null }).where(eq(coursesTable.id, id));
+  }
+
+  res.json({ ok: true, assistantMessage: refined.assistantMessage, clarifyingQuestion: refined.clarifyingQuestion });
+});
+
+// === Versions ===
+router.get("/courses/:id/versions", requireAuth, async (req, res): Promise<void> => {
+  const userId = (req as unknown as AuthReq).userId;
+  const id = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
+  const [course] = await db.select().from(coursesTable).where(and(eq(coursesTable.id, id), eq(coursesTable.userId, userId)));
+  if (!course) { res.status(404).json({ error: "Course not found" }); return; }
+  const versions = await db.select({
+    id: courseVersionsTable.id, courseId: courseVersionsTable.courseId, version: courseVersionsTable.version, label: courseVersionsTable.label, publishedAt: courseVersionsTable.publishedAt,
+  }).from(courseVersionsTable).where(eq(courseVersionsTable.courseId, id)).orderBy(desc(courseVersionsTable.version)).limit(50);
+  res.json(versions);
+});
+
+router.get("/courses/:id/versions/:vid", requireAuth, async (req, res): Promise<void> => {
+  const userId = (req as unknown as AuthReq).userId;
+  const id = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
+  const vid = Array.isArray(req.params.vid) ? req.params.vid[0] : req.params.vid;
+  const [course] = await db.select().from(coursesTable).where(and(eq(coursesTable.id, id), eq(coursesTable.userId, userId)));
+  if (!course) { res.status(404).json({ error: "Course not found" }); return; }
+  const [v] = await db.select().from(courseVersionsTable).where(and(eq(courseVersionsTable.id, vid), eq(courseVersionsTable.courseId, id)));
+  if (!v) { res.status(404).json({ error: "Version not found" }); return; }
+  res.json({ id: v.id, courseId: v.courseId, version: v.version, label: v.label, publishedAt: v.publishedAt, snapshot: v.snapshot });
+});
+
+router.post("/courses/:id/versions/:vid/restore", requireAuth, async (req, res): Promise<void> => {
+  const userId = (req as unknown as AuthReq).userId;
+  const id = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
+  const vid = Array.isArray(req.params.vid) ? req.params.vid[0] : req.params.vid;
+  const [course] = await db.select().from(coursesTable).where(and(eq(coursesTable.id, id), eq(coursesTable.userId, userId)));
+  if (!course) { res.status(404).json({ error: "Course not found" }); return; }
+  const ok = await restoreCourseSnapshot({ courseId: id, userId, versionId: vid });
+  if (!ok) { res.status(404).json({ error: "Version not found" }); return; }
+  res.json({ ok: true });
+});
+
+// === Health ===
+router.get("/courses/:id/health", requireAuth, async (req, res): Promise<void> => {
+  const userId = (req as unknown as AuthReq).userId;
+  const id = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
+  const [course] = await db.select().from(coursesTable).where(and(eq(coursesTable.id, id), eq(coursesTable.userId, userId)));
+  if (!course) { res.status(404).json({ error: "Course not found" }); return; }
+  res.json(course.courseHealth || { score: 0, warningCount: 0, failureCount: 0, lastCheckedAt: null, checks: [], summary: "Not yet checked." });
+});
+
+const lastHealthRun = new Map<string, number>();
+router.post("/courses/:id/health", requireAuth, async (req, res): Promise<void> => {
+  const userId = (req as unknown as AuthReq).userId;
+  const id = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
+  const last = lastHealthRun.get(id) || 0;
+  if (Date.now() - last < 5000) {
+    const [c] = await db.select().from(coursesTable).where(eq(coursesTable.id, id));
+    res.json(c?.courseHealth || { score: 0, warningCount: 0, failureCount: 0, lastCheckedAt: null, checks: [], summary: "Debounced." });
+    return;
+  }
+  lastHealthRun.set(id, Date.now());
+  const [course] = await db.select().from(coursesTable).where(and(eq(coursesTable.id, id), eq(coursesTable.userId, userId)));
+  if (!course) { res.status(404).json({ error: "Course not found" }); return; }
+  const modules = await db.select().from(modulesTable).where(eq(modulesTable.courseId, id)).orderBy(asc(modulesTable.sortOrder));
+  const allContent: unknown[] = [];
+  for (const m of modules) {
+    const pages = await db.select().from(pagesTable).where(eq(pagesTable.moduleId, m.id)).orderBy(asc(pagesTable.sortOrder));
+    for (const p of pages) {
+      const blocks = await db.select().from(blocksTable).where(eq(blocksTable.pageId, p.id)).orderBy(asc(blocksTable.sortOrder));
+      allContent.push({ module: m.title, page: p.title, blocks });
+    }
+  }
+  const brief = course.courseBrief as Record<string, unknown>;
+  const outcomes = (brief.learningOutcomes as string[]) || [];
+  const report = await generateQualityReview({ courseBrief: brief, outcomes, content: allContent });
+  const health = {
+    score: (report.score as number) ?? 0,
+    warningCount: (report.warningCount as number) ?? 0,
+    failureCount: (report.failureCount as number) ?? 0,
+    lastCheckedAt: new Date().toISOString(),
+    checks: (report.checks as object[]) ?? [],
+    summary: (report.summary as string) ?? "",
+  };
+  await db.update(coursesTable).set({ courseHealth: health }).where(eq(coursesTable.id, id));
+  res.json(health);
 });
 
 export default router;

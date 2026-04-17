@@ -1,4 +1,4 @@
-import { useGetCourse, useGenerateCourse, useUpdateCourse, useUpdateModule, useDeleteModule, useCreateModule, useUpdatePage, useDeletePage, useCreatePage } from "@workspace/api-client-react";
+import { useGetCourse, useGenerateCourse, useUpdateCourse, useUpdateModule, useDeleteModule, useCreateModule, useUpdatePage, useDeletePage, useCreatePage, useListCourseMessages, useRefinePlan } from "@workspace/api-client-react";
 import { useLocation, useParams } from "wouter";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -6,20 +6,11 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Label } from "@/components/ui/label";
 import { useToast } from "@/hooks/use-toast";
-import { Loader2, Plus, Trash2, ChevronDown, ChevronRight, ArrowLeft } from "lucide-react";
+import { Loader2, Plus, Trash2, ChevronDown, ChevronRight, ArrowLeft, Send, Sparkles } from "lucide-react";
 import { useState, useEffect } from "react";
 import { useQueryClient } from "@tanstack/react-query";
-import { getGetCourseQueryKey } from "@workspace/api-client-react";
+import { getGetCourseQueryKey, getListCourseMessagesQueryKey } from "@workspace/api-client-react";
 import { useDocumentTitle } from "@/hooks/use-document-title";
-
-const TONES = [
-  { id: "professional", label: "Professional", desc: "Clear, formal, business-oriented" },
-  { id: "conversational", label: "Conversational", desc: "Friendly, approachable, natural" },
-  { id: "scenario_based", label: "Scenario-Based", desc: "Story-driven, real-world situations" },
-  { id: "technical", label: "Technical", desc: "Precise, detailed, expert-level" },
-] as const;
-
-type ToneId = (typeof TONES)[number]["id"];
 
 interface LocalModule {
   id: string;
@@ -38,6 +29,7 @@ export default function Plan() {
 
   const { data: course, isLoading } = useGetCourse(id);
   useDocumentTitle(course ? `${course.title} · Plan` : "Plan");
+  const { data: messages = [] } = useListCourseMessages(id, { query: { refetchInterval: 3000 } as never });
   const generateCourse = useGenerateCourse();
   const updateCourse = useUpdateCourse();
   const updateModule = useUpdateModule();
@@ -46,12 +38,16 @@ export default function Plan() {
   const updatePage = useUpdatePage();
   const deletePage = useDeletePage();
   const createPage = useCreatePage();
+  const refinePlan = useRefinePlan();
 
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
   const [outcomes, setOutcomes] = useState<string[]>([]);
   const [modules, setModules] = useState<LocalModule[]>([]);
-  const [tone, setTone] = useState<ToneId>("professional");
+  const [style, setStyle] = useState("Conversational");
+  const [audience, setAudience] = useState("");
+  const [length, setLength] = useState("");
+  const [chatInput, setChatInput] = useState("");
   const [isSaving, setIsSaving] = useState(false);
   const [expandedModules, setExpandedModules] = useState<Set<string>>(new Set());
 
@@ -62,8 +58,10 @@ export default function Plan() {
     const brief = course.courseBrief as Record<string, unknown>;
     const lo = Array.isArray(brief?.learningOutcomes) ? (brief.learningOutcomes as string[]) : [];
     setOutcomes(lo);
-    const recommendedTone = typeof brief?.recommendedTone === "string" ? brief.recommendedTone as ToneId : "professional";
-    setTone(recommendedTone);
+    const inferredStyle = typeof brief?.style === "string" ? (brief.style as string) : "Conversational";
+    setStyle(inferredStyle);
+    setAudience(typeof brief?.audience === "string" ? (brief.audience as string) : "");
+    setLength(typeof brief?.length === "string" ? (brief.length as string) : "");
     const mods: LocalModule[] = (course.modules ?? []).map(m => ({
       id: m.id,
       title: m.title,
@@ -117,6 +115,21 @@ export default function Plan() {
     setExpandedModules(prev => new Set([...prev, tempId]));
   };
 
+  const handleSendChat = async () => {
+    if (!chatInput.trim() || refinePlan.isPending) return;
+    const message = chatInput.trim();
+    setChatInput("");
+    try {
+      await refinePlan.mutateAsync({ id, data: { message } });
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: getGetCourseQueryKey(id) }),
+        queryClient.invalidateQueries({ queryKey: getListCourseMessagesQueryKey(id) }),
+      ]);
+    } catch (err: unknown) {
+      toast({ title: "Refinement failed", description: err instanceof Error ? err.message : "Unknown error", variant: "destructive" });
+    }
+  };
+
   const handleApprove = async () => {
     if (!course) return;
     setIsSaving(true);
@@ -128,7 +141,7 @@ export default function Plan() {
         data: {
           title,
           description,
-          courseBrief: { ...brief, learningOutcomes: outcomes, recommendedTone: tone },
+          courseBrief: { ...brief, learningOutcomes: outcomes, style, audience, length },
         },
       });
 
@@ -190,8 +203,9 @@ export default function Plan() {
 
       await queryClient.invalidateQueries({ queryKey: getGetCourseQueryKey(id) });
 
+      const recommendedTone = ((brief.recommendedTone as string) || "professional") as "professional" | "conversational" | "scenario_based" | "technical";
       generateCourse.mutate(
-        { id, data: { tone, courseBrief: { ...brief, learningOutcomes: outcomes, recommendedTone: tone } } },
+        { id, data: { tone: recommendedTone, courseBrief: { ...brief, learningOutcomes: outcomes, style, audience, length } } },
         {
           onSuccess: () => setLocation(`/course/${id}/generate`),
           onError: (err: unknown) => {
@@ -226,9 +240,10 @@ export default function Plan() {
   }
 
   const isPending = isSaving || generateCourse.isPending;
+  const pendingClarifying = course.pendingClarifyingQuestion;
 
   return (
-    <div className="min-h-screen flex flex-col bg-surface pb-40 sm:pb-28">
+    <div className="min-h-screen flex flex-col bg-surface pb-44 sm:pb-32">
       <header className="bg-card border-b px-4 sm:px-6 py-3 sm:py-4 flex items-center justify-between sticky top-0 z-10">
         <div className="flex items-center gap-2 sm:gap-4 min-w-0">
           <Button variant="ghost" size="sm" className="gap-1.5 shrink-0" onClick={() => setLocation("/dashboard")} aria-label="Back to dashboard">
@@ -239,6 +254,55 @@ export default function Plan() {
       </header>
 
       <main id="main-content" className="flex-1 max-w-3xl mx-auto w-full p-4 sm:p-6 space-y-6 sm:space-y-8">
+        {/* Inferred style / audience / length hints — editable */}
+        <div className="bg-primary/5 border border-primary/20 rounded-lg px-4 py-2.5 text-sm">
+          <div className="flex items-center gap-2 mb-1.5">
+            <Sparkles className="w-4 h-4 text-primary shrink-0" aria-hidden="true" />
+            <span className="text-xs uppercase tracking-wide text-muted-foreground font-semibold">Inferred from your prompt — edit to override</span>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+            <div>
+              <Label htmlFor="hint-style" className="text-xs text-muted-foreground">Style</Label>
+              <Input id="hint-style" value={style} onChange={(e) => setStyle(e.target.value)} className="h-7 px-2 text-sm" data-testid="input-style" />
+            </div>
+            <div>
+              <Label htmlFor="hint-audience" className="text-xs text-muted-foreground">Audience</Label>
+              <Input id="hint-audience" value={audience} onChange={(e) => setAudience(e.target.value)} className="h-7 px-2 text-sm" data-testid="input-audience" placeholder="e.g. New managers" />
+            </div>
+            <div>
+              <Label htmlFor="hint-length" className="text-xs text-muted-foreground">Length</Label>
+              <Input id="hint-length" value={length} onChange={(e) => setLength(e.target.value)} className="h-7 px-2 text-sm" data-testid="input-length" placeholder="e.g. 30 min" />
+            </div>
+          </div>
+        </div>
+
+        {/* Pending clarifying question */}
+        {pendingClarifying && (
+          <div className="rounded-lg border border-amber-300 bg-amber-50 p-4 text-sm" data-testid="banner-clarifying" role="alert">
+            <div className="font-semibold text-amber-900 mb-1">A quick question before continuing</div>
+            <div className="text-amber-800">{pendingClarifying}</div>
+            <div className="text-xs text-amber-700 mt-2">Answer below in the chat to continue.</div>
+          </div>
+        )}
+
+        {/* Conversation thread */}
+        {messages.length > 0 && (
+          <Card>
+            <CardHeader>
+              <CardTitle className="text-base">Refinement Conversation</CardTitle>
+            </CardHeader>
+            <CardContent className="space-y-3">
+              {messages.map((m) => (
+                <div key={m.id} className={`flex ${m.role === "user" ? "justify-end" : "justify-start"}`}>
+                  <div className={`rounded-lg px-3 py-2 max-w-[80%] text-sm ${m.role === "user" ? "bg-primary text-primary-foreground" : m.kind === "clarifying_question" ? "bg-amber-100 border border-amber-300" : "bg-muted"}`}>
+                    {m.content}
+                  </div>
+                </div>
+              ))}
+            </CardContent>
+          </Card>
+        )}
+
         {/* Course Brief */}
         <Card>
           <CardHeader>
@@ -391,43 +455,36 @@ export default function Plan() {
             </Button>
           </CardContent>
         </Card>
-
-        {/* Style & Tone */}
-        <Card>
-          <CardHeader>
-            <CardTitle className="text-lg">Style & Tone</CardTitle>
-          </CardHeader>
-          <CardContent>
-            <div className="grid grid-cols-2 gap-3">
-              {TONES.map(t => (
-                <button
-                  key={t.id}
-                  className={`p-4 text-left rounded-xl border-2 transition-all ${
-                    tone === t.id
-                      ? "border-primary bg-primary/5"
-                      : "border-border hover:border-primary/40 hover:bg-muted/30"
-                  }`}
-                  onClick={() => setTone(t.id)}
-                >
-                  <div className="font-semibold text-sm">{t.label}</div>
-                  <div className={`text-xs mt-0.5 ${tone === t.id ? "text-foreground/80" : "text-muted-foreground"}`}>{t.desc}</div>
-                </button>
-              ))}
-            </div>
-          </CardContent>
-        </Card>
       </main>
 
-      {/* Sticky bottom bar */}
+      {/* Sticky bottom: chat + approve */}
       <div className="fixed bottom-0 left-0 right-0 bg-card border-t shadow-lg z-10">
-        <div className="max-w-3xl mx-auto px-4 sm:px-6 py-3 sm:py-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-          <p className="text-sm text-muted-foreground hidden sm:block">
-            Review your plan, then approve to start content generation.
-          </p>
-          <div className="flex gap-2 sm:gap-3 shrink-0 w-full sm:w-auto">
-            <Button variant="outline" disabled className="hidden sm:inline-flex">
-              Refine with AI
+        <div className="max-w-3xl mx-auto px-4 sm:px-6 py-3 space-y-2">
+          <div className="flex items-center gap-2">
+            <label htmlFor="plan-chat-input" className="sr-only">Refine the plan via chat</label>
+            <Input
+              id="plan-chat-input"
+              value={chatInput}
+              onChange={(e) => setChatInput(e.target.value)}
+              onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); handleSendChat(); } }}
+              placeholder="Refine the plan: 'add a module on...', 'shorten module 2', 'change tone'..."
+              disabled={refinePlan.isPending}
+              data-testid="input-chat"
+              className="flex-1"
+            />
+            <Button
+              variant="outline"
+              size="icon"
+              onClick={handleSendChat}
+              disabled={refinePlan.isPending || !chatInput.trim()}
+              data-testid="button-send-chat"
+              aria-label="Send refinement message"
+            >
+              {refinePlan.isPending ? <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" /> : <Send className="w-4 h-4" aria-hidden="true" />}
             </Button>
+          </div>
+          <div className="flex items-center justify-between gap-3">
+            <p className="text-xs text-muted-foreground hidden sm:block">Edits, conversation, and outline are saved automatically.</p>
             <Button
               size="lg"
               className="bg-success hover:bg-success/90 text-white font-bold px-4 sm:px-8 gap-2 flex-1 sm:flex-initial"

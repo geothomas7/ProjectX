@@ -16,7 +16,19 @@ export interface UserProfile {
   fullName?: string | null;
   /** @nullable */
   orgName?: string | null;
+  /** @nullable */
+  logoUrl?: string | null;
+  primaryColor: string;
+  accentColor: string;
   createdAt?: string;
+}
+
+export interface UpdateUserRequest {
+  fullName?: string;
+  orgName?: string;
+  logoUrl?: string;
+  primaryColor?: string;
+  accentColor?: string;
 }
 
 export type CourseStatus = (typeof CourseStatus)[keyof typeof CourseStatus];
@@ -32,6 +44,11 @@ export const CourseStatus = {
 
 export type CourseCourseBrief = { [key: string]: unknown };
 
+/**
+ * @nullable
+ */
+export type CourseCourseHealth = { [key: string]: unknown } | null;
+
 export interface Course {
   id: string;
   userId: string;
@@ -41,6 +58,10 @@ export interface Course {
   status: CourseStatus;
   template: string;
   courseBrief: CourseCourseBrief;
+  /** @nullable */
+  courseHealth?: CourseCourseHealth;
+  /** @nullable */
+  pendingClarifyingQuestion?: string | null;
   createdAt: string;
   updatedAt: string;
   /** @nullable */
@@ -60,6 +81,11 @@ export const CourseWithModulesStatus = {
 } as const;
 
 export type CourseWithModulesCourseBrief = { [key: string]: unknown };
+
+/**
+ * @nullable
+ */
+export type CourseWithModulesCourseHealth = { [key: string]: unknown } | null;
 
 export type ModuleWithPagesStatus =
   (typeof ModuleWithPagesStatus)[keyof typeof ModuleWithPagesStatus];
@@ -104,6 +130,10 @@ export interface CourseWithModules {
   status: CourseWithModulesStatus;
   template: string;
   courseBrief?: CourseWithModulesCourseBrief;
+  /** @nullable */
+  courseHealth?: CourseWithModulesCourseHealth;
+  /** @nullable */
+  pendingClarifyingQuestion?: string | null;
   createdAt: string;
   updatedAt: string;
   /** @nullable */
@@ -218,8 +248,8 @@ export const PlanCourseRequestCourseLength = {
 
 export interface PlanCourseRequest {
   prompt: string;
-  audienceLevel: PlanCourseRequestAudienceLevel;
-  courseLength: PlanCourseRequestCourseLength;
+  audienceLevel?: PlanCourseRequestAudienceLevel;
+  courseLength?: PlanCourseRequestCourseLength;
 }
 
 export type UpdateCourseRequestCourseBrief = { [key: string]: unknown };
@@ -311,6 +341,103 @@ export const MoveBlockRequestDirection = {
 export interface MoveBlockRequest {
   direction: MoveBlockRequestDirection;
 }
+
+export type CourseMessageRole =
+  (typeof CourseMessageRole)[keyof typeof CourseMessageRole];
+
+export const CourseMessageRole = {
+  user: "user",
+  assistant: "assistant",
+  system: "system",
+} as const;
+
+export type CourseMessageKind =
+  (typeof CourseMessageKind)[keyof typeof CourseMessageKind];
+
+export const CourseMessageKind = {
+  chat: "chat",
+  clarifying_question: "clarifying_question",
+  system_event: "system_event",
+} as const;
+
+export interface CourseMessage {
+  id: string;
+  courseId: string;
+  role: CourseMessageRole;
+  content: string;
+  kind: CourseMessageKind;
+  createdAt: string;
+}
+
+export type CreateCourseMessageRequestRole =
+  (typeof CreateCourseMessageRequestRole)[keyof typeof CreateCourseMessageRequestRole];
+
+export const CreateCourseMessageRequestRole = {
+  user: "user",
+  assistant: "assistant",
+  system: "system",
+} as const;
+
+export type CreateCourseMessageRequestKind =
+  (typeof CreateCourseMessageRequestKind)[keyof typeof CreateCourseMessageRequestKind];
+
+export const CreateCourseMessageRequestKind = {
+  chat: "chat",
+  clarifying_question: "clarifying_question",
+  system_event: "system_event",
+} as const;
+
+export interface CreateCourseMessageRequest {
+  role: CreateCourseMessageRequestRole;
+  content: string;
+  kind?: CreateCourseMessageRequestKind;
+}
+
+export interface RefinePlanRequest {
+  message: string;
+}
+
+export interface RefinePlanResult {
+  ok: boolean;
+  assistantMessage: string;
+  /** @nullable */
+  clarifyingQuestion?: string | null;
+}
+
+export interface CourseVersion {
+  id: string;
+  courseId: string;
+  version: number;
+  label: string;
+  publishedAt: string;
+}
+
+export type CourseVersionDetailSnapshot = { [key: string]: unknown };
+
+export interface CourseVersionDetail {
+  id: string;
+  courseId: string;
+  version: number;
+  label: string;
+  publishedAt: string;
+  snapshot: CourseVersionDetailSnapshot;
+}
+
+export type CourseHealthChecksItem = { [key: string]: unknown };
+
+export interface CourseHealth {
+  score: number;
+  warningCount: number;
+  failureCount: number;
+  /** @nullable */
+  lastCheckedAt?: string | null;
+  checks: CourseHealthChecksItem[];
+  summary: string;
+}
+
+export type RestoreCourseVersion200 = {
+  ok: boolean;
+};
 
 export type MoveBlock200 = {
   ok: boolean;

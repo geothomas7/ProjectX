@@ -13,5 +13,9 @@ export interface UserProfile {
   fullName?: string | null;
   /** @nullable */
   orgName?: string | null;
+  /** @nullable */
+  logoUrl?: string | null;
+  primaryColor: string;
+  accentColor: string;
   createdAt?: string;
 }

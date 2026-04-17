@@ -2,6 +2,7 @@ import { Router, type IRouter } from "express";
 import { db, pagesTable, modulesTable, coursesTable } from "@workspace/db";
 import { eq, and } from "drizzle-orm";
 import { requireAuth } from "../../lib/auth";
+import { scheduleSnapshot } from "../../lib/snapshot";
 
 const router: IRouter = Router();
 type AuthReq = typeof import("express").request & { userId: string };
@@ -52,6 +53,7 @@ router.post("/courses/:courseId/modules/:moduleId/pages", requireAuth, async (re
     return;
   }
   const [page] = await db.insert(pagesTable).values({ moduleId, title, sortOrder: sortOrder ?? 0 }).returning();
+  scheduleSnapshot({ courseId, userId, label: "Page added" });
   res.json({ id: page.id, moduleId: page.moduleId, title: page.title, sortOrder: page.sortOrder, createdAt: page.createdAt });
 });
 
@@ -69,6 +71,7 @@ router.patch("/courses/:courseId/modules/:moduleId/pages/:pageId", requireAuth, 
   if (title !== undefined) updateData.title = title;
   if (sortOrder !== undefined) updateData.sortOrder = sortOrder;
   const [page] = await db.update(pagesTable).set(updateData).where(eq(pagesTable.id, pageId)).returning();
+  scheduleSnapshot({ courseId, userId, label: "Page renamed" });
   res.json({ id: page.id, moduleId: page.moduleId, title: page.title, sortOrder: page.sortOrder, createdAt: page.createdAt });
 });
 
@@ -82,6 +85,7 @@ router.delete("/courses/:courseId/modules/:moduleId/pages/:pageId", requireAuth,
     return;
   }
   await db.delete(pagesTable).where(eq(pagesTable.id, pageId));
+  scheduleSnapshot({ courseId, userId, label: "Page deleted" });
   res.sendStatus(204);
 });
 

@@ -4,20 +4,24 @@ import {
   useGetCourse, useUpdateCourse, useListBlocks, useUpdateBlock,
   useCreateBlock, useDeleteBlock, useMoveBlock,
   useCreateModule, useCreatePage,
-  getGetCourseQueryKey, getListBlocksQueryKey,
+  useListCourseVersions, useRestoreCourseVersion, getCourseVersion,
+  useGetCourseHealth, useRunCourseHealth,
+  getGetCourseQueryKey, getListBlocksQueryKey, getGetCourseHealthQueryKey, getListCourseVersionsQueryKey,
 } from "@workspace/api-client-react";
 import type { Block, BlockType, ModuleWithPages } from "@workspace/api-client-react";
 import { useQueryClient } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { ScrollArea } from "@/components/ui/scroll-area";
-import { Separator } from "@/components/ui/separator";
+import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuItem } from "@/components/ui/dropdown-menu";
 import {
   ArrowLeft, Play, Layout, Type, MessageSquare, Image as ImageIcon,
   CheckSquare, Minus, ListCollapse, Plus, Video, Check, Loader2, ChevronDown, ChevronRight, PlayCircle, Menu,
+  History, Activity, MoreVertical, FileText, AlertTriangle, RefreshCw,
 } from "lucide-react";
 import { EditorBlock, DEFAULT_BLOCK_CONTENT } from "@/components/blocks/EditorBlock";
-import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
 import { useDocumentTitle } from "@/hooks/use-document-title";
 
 type SaveStatus = "saved" | "saving" | "idle";
@@ -90,6 +94,14 @@ export default function Editor() {
   const updateCourse = useUpdateCourse();
   const createModule = useCreateModule();
   const createPage = useCreatePage();
+  const { data: versions = [] } = useListCourseVersions(id);
+  const { data: health } = useGetCourseHealth(id);
+  const restoreVersion = useRestoreCourseVersion();
+  const runHealth = useRunCourseHealth();
+  const [briefOpen, setBriefOpen] = useState(false);
+  const [briefDraft, setBriefDraft] = useState("");
+  const [healthOpen, setHealthOpen] = useState(false);
+  const [previewVersion, setPreviewVersion] = useState<{ id: string; label: string; snapshot: Record<string, unknown> } | null>(null);
 
   const [selectedPageId, setSelectedPageId] = useState<string | null>(null);
   const [courseTitle, setCourseTitle] = useState("");
@@ -98,6 +110,25 @@ export default function Editor() {
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const titleInitRef = useRef<string | null>(null);
   const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const healthTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  // Honor ?panel=health from /review redirect
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    if (params.get("panel") === "health") setHealthOpen(true);
+  }, []);
+
+  // Ambient: debounced auto-rerun of health check after edits
+  const scheduleHealthRerun = useCallback(() => {
+    if (healthTimerRef.current) clearTimeout(healthTimerRef.current);
+    healthTimerRef.current = setTimeout(() => {
+      runHealth.mutate({ id }, {
+        onSuccess: () => queryClient.invalidateQueries({ queryKey: getGetCourseHealthQueryKey(id) }),
+      });
+    }, 8000);
+  }, [id, runHealth, queryClient]);
+
+  useEffect(() => () => { if (healthTimerRef.current) clearTimeout(healthTimerRef.current); }, []);
 
   useEffect(() => {
     if (course && titleInitRef.current !== course.id) {
@@ -141,26 +172,26 @@ export default function Editor() {
     setSaveStatus("saving");
     updateBlock.mutate(
       { blockId, data: { content } },
-      { onSuccess: () => { invalidateBlocks(); showSaved(); } }
+      { onSuccess: () => { invalidateBlocks(); showSaved(); scheduleHealthRerun(); } }
     );
-  }, [updateBlock, invalidateBlocks]);
+  }, [updateBlock, invalidateBlocks, scheduleHealthRerun]);
 
   const handleDeleteBlock = useCallback((blockId: string) => {
-    deleteBlock.mutate({ blockId }, { onSuccess: invalidateBlocks });
-  }, [deleteBlock, invalidateBlocks]);
+    deleteBlock.mutate({ blockId }, { onSuccess: () => { invalidateBlocks(); scheduleHealthRerun(); } });
+  }, [deleteBlock, invalidateBlocks, scheduleHealthRerun]);
 
   const handleMoveBlock = useCallback((blockId: string, direction: "up" | "down") => {
-    moveBlock.mutate({ blockId, data: { direction } }, { onSuccess: invalidateBlocks });
-  }, [moveBlock, invalidateBlocks]);
+    moveBlock.mutate({ blockId, data: { direction } }, { onSuccess: () => { invalidateBlocks(); scheduleHealthRerun(); } });
+  }, [moveBlock, invalidateBlocks, scheduleHealthRerun]);
 
   const handleAddBlock = useCallback((type: BlockType, sortOrder: number) => {
     if (!selectedPageId) return;
     const content = DEFAULT_BLOCK_CONTENT[type] ?? {};
     createBlock.mutate(
       { pageId: selectedPageId, data: { type, content, sortOrder } },
-      { onSuccess: invalidateBlocks }
+      { onSuccess: () => { invalidateBlocks(); scheduleHealthRerun(); } }
     );
-  }, [createBlock, selectedPageId, invalidateBlocks]);
+  }, [createBlock, selectedPageId, invalidateBlocks, scheduleHealthRerun]);
 
   const handleAddModule = async () => {
     const created = await createModule.mutateAsync({
@@ -303,6 +334,107 @@ export default function Editor() {
         </div>
         <div className="flex items-center gap-2 sm:gap-3 shrink-0">
           <SaveIndicator status={saveStatus} />
+
+          {/* Health badge */}
+          <Sheet open={healthOpen} onOpenChange={setHealthOpen}>
+            <SheetTrigger asChild>
+              <Button variant="outline" size="sm" className="gap-1.5" data-testid="button-health">
+                <Activity className={`w-4 h-4 ${(health?.score ?? 0) >= 80 ? "text-success" : (health?.score ?? 0) >= 50 ? "text-amber-500" : "text-destructive"}`} />
+                <span className="text-xs font-semibold">{health?.score ?? "--"}</span>
+              </Button>
+            </SheetTrigger>
+            <SheetContent className="w-[420px] sm:max-w-[420px]">
+              <SheetHeader>
+                <SheetTitle>Course Health</SheetTitle>
+              </SheetHeader>
+              <div className="mt-4 space-y-4">
+                <div className="flex items-center justify-between">
+                  <div>
+                    <div className="text-3xl font-bold">{health?.score ?? "--"}<span className="text-sm text-muted-foreground"> / 100</span></div>
+                    <div className="text-xs text-muted-foreground">{health?.warningCount ?? 0} warnings · {health?.failureCount ?? 0} failures</div>
+                  </div>
+                  <Button size="sm" variant="outline" className="gap-1.5" onClick={() => runHealth.mutate({ id }, { onSuccess: () => queryClient.invalidateQueries({ queryKey: getGetCourseHealthQueryKey(id) }) })} disabled={runHealth.isPending}>
+                    {runHealth.isPending ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <RefreshCw className="w-3.5 h-3.5" />} Re-check
+                  </Button>
+                </div>
+                {health?.summary && <p className="text-sm text-muted-foreground">{health.summary}</p>}
+                <ScrollArea className="h-[60vh]">
+                  <div className="space-y-2 pr-3">
+                    {(health?.checks ?? []).map((c: Record<string, unknown>, i: number) => {
+                      const status = c.status as string;
+                      return (
+                        <div key={i} className="border rounded-lg p-3">
+                          <div className="flex items-center justify-between">
+                            <span className="font-semibold text-sm">{String(c.name)}</span>
+                            <span className={`text-xs px-2 py-0.5 rounded-full ${status === "pass" ? "bg-success/10 text-success" : status === "warning" ? "bg-amber-100 text-amber-800" : "bg-destructive/10 text-destructive"}`}>{status}</span>
+                          </div>
+                          {c.details ? <p className="text-xs text-muted-foreground mt-1">{String(c.details)}</p> : null}
+                        </div>
+                      );
+                    })}
+                  </div>
+                </ScrollArea>
+              </div>
+            </SheetContent>
+          </Sheet>
+
+          {/* History */}
+          <Sheet>
+            <SheetTrigger asChild>
+              <Button variant="outline" size="sm" className="gap-1.5" data-testid="button-history">
+                <History className="w-4 h-4" /> History
+              </Button>
+            </SheetTrigger>
+            <SheetContent className="w-[420px] sm:max-w-[420px]">
+              <SheetHeader>
+                <SheetTitle>Version History</SheetTitle>
+              </SheetHeader>
+              <ScrollArea className="h-[80vh] mt-4">
+                <div className="space-y-2 pr-3">
+                  {versions.length === 0 && <p className="text-sm text-muted-foreground">No checkpoints yet.</p>}
+                  {versions.map((v) => (
+                    <div key={v.id} className="border rounded-lg p-3 flex items-center justify-between gap-3" data-testid={`version-${v.id}`}>
+                      <div className="min-w-0">
+                        <div className="text-xs text-muted-foreground">v{v.version} · {new Date(v.publishedAt).toLocaleString()}</div>
+                        <div className="font-medium text-sm truncate">{v.label}</div>
+                      </div>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          data-testid={`button-preview-version-${v.id}`}
+                          onClick={async () => {
+                            try {
+                              const detail = await getCourseVersion(id, v.id);
+                              setPreviewVersion({ id: v.id, label: v.label, snapshot: (detail.snapshot as Record<string, unknown>) ?? {} });
+                            } catch (err) {
+                              console.error(err);
+                            }
+                          }}
+                        >
+                          Preview
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          onClick={() => restoreVersion.mutate({ id, versionId: v.id }, {
+                            onSuccess: () => {
+                              queryClient.invalidateQueries({ queryKey: getGetCourseQueryKey(id) });
+                              queryClient.invalidateQueries({ queryKey: getListCourseVersionsQueryKey(id) });
+                            },
+                          })}
+                          disabled={restoreVersion.isPending}
+                        >
+                          Restore
+                        </Button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </ScrollArea>
+            </SheetContent>
+          </Sheet>
+
           <Button
             variant="outline"
             size="sm"
@@ -319,8 +451,103 @@ export default function Editor() {
           >
             <span className="hidden sm:inline">Review & Publish</span><span className="sm:hidden">Publish</span>
           </Button>
+
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button variant="ghost" size="icon"><MoreVertical className="w-4 h-4" /></Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end">
+              <DropdownMenuItem
+                onClick={() => {
+                  setBriefDraft(JSON.stringify(course?.courseBrief ?? {}, null, 2));
+                  setBriefOpen(true);
+                }}
+                data-testid="menu-edit-brief"
+              >
+                <FileText className="w-4 h-4 mr-2" /> Edit course brief
+              </DropdownMenuItem>
+              <DropdownMenuItem onClick={() => setLocation("/settings/branding")}>
+                Branding settings
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
         </div>
       </header>
+
+      {/* Clarifying question banner */}
+      {course?.pendingClarifyingQuestion && (
+        <div className="bg-amber-50 border-b border-amber-300 px-4 py-2 text-sm flex items-center gap-2" data-testid="banner-editor-clarifying">
+          <AlertTriangle className="w-4 h-4 text-amber-700 shrink-0" />
+          <span className="text-amber-900 flex-1"><strong>AI needs a clarification:</strong> {course.pendingClarifyingQuestion}</span>
+          <Button size="sm" variant="ghost" onClick={() => setLocation(`/course/${id}/plan`)}>Answer in chat →</Button>
+        </div>
+      )}
+
+      {/* History preview dialog (read-only) */}
+      <Dialog open={!!previewVersion} onOpenChange={(o) => { if (!o) setPreviewVersion(null); }}>
+        <DialogContent className="max-w-2xl max-h-[80vh] overflow-y-auto" data-testid="dialog-version-preview">
+          <DialogHeader>
+            <DialogTitle>Preview · {previewVersion?.label}</DialogTitle>
+          </DialogHeader>
+          <p className="text-xs text-muted-foreground">Read-only snapshot. Click Restore in History to bring this version back.</p>
+          <div className="mt-3 space-y-3">
+            {((previewVersion?.snapshot?.modules as Array<Record<string, unknown>>) ?? []).map((m, mi) => (
+              <div key={mi} className="border rounded-lg p-3">
+                <div className="font-semibold text-sm">M{mi + 1}: {String(m.title)}</div>
+                {m.objective ? <div className="text-xs text-muted-foreground mt-0.5">{String(m.objective)}</div> : null}
+                <ul className="mt-2 space-y-1">
+                  {((m.pages as Array<Record<string, unknown>>) ?? []).map((p, pi) => (
+                    <li key={pi} className="text-xs">
+                      <span className="text-muted-foreground">{pi + 1}.</span> {String(p.title)}
+                      <span className="text-muted-foreground"> · {((p.blocks as unknown[]) ?? []).length} blocks</span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            ))}
+            {!(previewVersion?.snapshot?.modules as unknown[])?.length && (
+              <p className="text-sm text-muted-foreground">This checkpoint has no modules yet.</p>
+            )}
+          </div>
+        </DialogContent>
+      </Dialog>
+
+      {/* Edit brief sheet */}
+      <Sheet open={briefOpen} onOpenChange={setBriefOpen}>
+        <SheetContent className="w-[520px] sm:max-w-[520px]">
+          <SheetHeader>
+            <SheetTitle>Course Brief</SheetTitle>
+          </SheetHeader>
+          <p className="text-xs text-muted-foreground mt-2">This brief is injected into every AI call so the assistant remembers your decisions, persona, and voice.</p>
+          <textarea
+            value={briefDraft}
+            onChange={(e) => setBriefDraft(e.target.value)}
+            className="mt-3 w-full h-[60vh] font-mono text-xs p-3 border rounded-md"
+            data-testid="textarea-brief"
+          />
+          <div className="mt-3 flex justify-end gap-2">
+            <Button variant="outline" onClick={() => setBriefOpen(false)}>Cancel</Button>
+            <Button
+              onClick={() => {
+                try {
+                  const parsed = JSON.parse(briefDraft);
+                  updateCourse.mutate({ id, data: { courseBrief: parsed } }, {
+                    onSuccess: () => {
+                      queryClient.invalidateQueries({ queryKey: getGetCourseQueryKey(id) });
+                      queryClient.invalidateQueries({ queryKey: getListCourseVersionsQueryKey(id) });
+                      setBriefOpen(false);
+                    },
+                  });
+                } catch {
+                  alert("Brief must be valid JSON.");
+                }
+              }}
+            >
+              Save brief
+            </Button>
+          </div>
+        </SheetContent>
+      </Sheet>
 
       <div className="flex flex-1 overflow-hidden">
         {/* Left Sidebar — Module/Page Navigation (desktop) */}
@@ -380,17 +607,6 @@ export default function Editor() {
           )}
         </main>
 
-        {/* Right placeholder panel */}
-        <aside aria-label="AI assistant" className="w-64 bg-card border-l shrink-0 hidden xl:flex flex-col">
-          <div className="px-4 py-3 border-b text-xs font-semibold text-muted-foreground uppercase tracking-wide">
-            AI Assistant
-          </div>
-          <div className="flex-1 flex items-center justify-center p-6 text-center">
-            <p className="text-xs text-muted-foreground leading-relaxed">
-              AI content refinement coming soon. Use the Review & Publish flow to run an AI quality check on your course.
-            </p>
-          </div>
-        </aside>
       </div>
     </div>
   );

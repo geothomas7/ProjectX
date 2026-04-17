@@ -8,6 +8,9 @@ export const usersTable = pgTable("users", {
   passwordHash: text("password_hash").notNull(),
   fullName: text("full_name"),
   orgName: text("org_name"),
+  logoUrl: text("logo_url"),
+  primaryColor: text("primary_color").notNull().default("#0F4C5C"),
+  accentColor: text("accent_color").notNull().default("#E8963E"),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow().$onUpdate(() => new Date()),
 });

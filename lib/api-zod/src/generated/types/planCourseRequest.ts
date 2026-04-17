@@ -10,6 +10,6 @@ import type { PlanCourseRequestCourseLength } from "./planCourseRequestCourseLen
 
 export interface PlanCourseRequest {
   prompt: string;
-  audienceLevel: PlanCourseRequestAudienceLevel;
-  courseLength: PlanCourseRequestCourseLength;
+  audienceLevel?: PlanCourseRequestAudienceLevel;
+  courseLength?: PlanCourseRequestCourseLength;
 }

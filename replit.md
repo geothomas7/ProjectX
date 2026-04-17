@@ -78,3 +78,15 @@ Block components live in `artifacts/course-builder/src/components/blocks/`:
 ### Authorization model
 
 Every course-scoped route verifies the chain `course.userId === req.userId` before any read/write on nested resources (modules, pages, blocks). Pages and blocks routes verify the full parent chain to prevent IDOR.
+
+## Course Builder Refinements (Task 6)
+
+The CourseAI app applies Replit-philosophy refinements:
+- **Single-textarea Create page**: no audience/length pickers — Claude infers them
+- **Inferred style line**: editable on Plan page; tone radio cards removed
+- **In-page plan chat**: bottom-pinned input drives `POST /courses/:id/refine-plan`; messages stored in `course_messages`
+- **Checkpoints**: `snapshotCourse()` runs on plan create, brief edit, title rename, and module-generation completion. History panel lists last 50 versions with one-click restore
+- **Persistent course brief**: every Claude prompt receives `briefSystemPrefix(brief)`; brief is editable from Editor → ⋯ → "Edit course brief"
+- **Ambient health badge**: replaces standalone Review screen. `GET /courses/:id/health` returns cached, `POST` runs check (5s debounce). `/course/:id/review` redirects to `/edit?panel=health`
+- **Verifier asks human**: planning, module-gen and refine all emit `clarifying_question`; stored on `courses.pending_clarifying_question` and surfaced as banner on Plan and Editor
+- **Branding**: lives on `users` table (logo_url, primary_color, accent_color); set once at `/settings/branding` and silently applied to every course

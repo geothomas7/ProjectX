@@ -3,7 +3,7 @@ import { useGetCourse, useListModules } from "@workspace/api-client-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
-import { CheckCircle2, CircleDashed, Loader2, ArrowRight } from "lucide-react";
+import { CheckCircle2, CircleDashed, Loader2, ArrowRight, AlertTriangle } from "lucide-react";
 import { useDocumentTitle } from "@/hooks/use-document-title";
 
 export default function Generate() {
@@ -47,6 +47,7 @@ export default function Generate() {
     }
   };
 
+  const isWaiting = !!course?.pendingClarifyingQuestion;
   const queuedModules = modules.filter(m => m.status === 'queued');
   const generatingModules = modules.filter(m => m.status === 'generating');
   const readyModules = modules.filter(m => m.status === 'ready' || m.status === 'edited');
@@ -64,6 +65,17 @@ export default function Generate() {
           </Button>
         )}
       </header>
+
+      {isWaiting && (
+        <div className="bg-amber-50 border-b border-amber-300 px-4 sm:px-6 py-3 flex items-center gap-3" data-testid="banner-generate-waiting" role="alert">
+          <AlertTriangle className="w-5 h-5 text-amber-700 shrink-0" aria-hidden="true" />
+          <div className="flex-1">
+            <div className="font-semibold text-amber-900 text-sm">Waiting on you</div>
+            <div className="text-sm text-amber-800">{course?.pendingClarifyingQuestion}</div>
+          </div>
+          <Button size="sm" variant="outline" onClick={() => setLocation(`/course/${id}/plan`)}>Answer in chat →</Button>
+        </div>
+      )}
 
       <main id="main-content" className="flex-1 p-4 sm:p-6 max-w-6xl mx-auto w-full" aria-busy={!isAllDone}>
         <div className="sr-only" aria-live="polite" aria-atomic="true">

@@ -9,6 +9,8 @@ export const coursesTable = pgTable("courses", {
   description: text("description"),
   status: text("status").notNull().default("draft"),
   courseBrief: jsonb("course_brief").notNull().default({}),
+  courseHealth: jsonb("course_health"),
+  pendingClarifyingQuestion: text("pending_clarifying_question"),
   template: text("template").notNull().default("professional"),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow().$onUpdate(() => new Date()),
@@ -47,10 +49,24 @@ export const courseVersionsTable = pgTable("course_versions", {
   id: uuid("id").primaryKey().defaultRandom(),
   courseId: uuid("course_id").notNull(),
   version: integer("version").notNull(),
+  label: text("label").notNull().default("Manual save"),
   snapshot: jsonb("snapshot").notNull().default({}),
   publishedAt: timestamp("published_at", { withTimezone: true }).notNull().defaultNow(),
   publishedBy: uuid("published_by").notNull(),
 });
+
+export const courseMessagesTable = pgTable("course_messages", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  courseId: uuid("course_id").notNull(),
+  role: text("role").notNull(),
+  content: text("content").notNull(),
+  kind: text("kind").notNull().default("chat"),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+export const insertCourseMessageSchema = createInsertSchema(courseMessagesTable).omit({ id: true, createdAt: true });
+export type InsertCourseMessage = z.infer<typeof insertCourseMessageSchema>;
+export type CourseMessage = typeof courseMessagesTable.$inferSelect;
 
 export const insertCourseSchema = createInsertSchema(coursesTable).omit({ id: true, createdAt: true, updatedAt: true });
 export type InsertCourse = z.infer<typeof insertCourseSchema>;
