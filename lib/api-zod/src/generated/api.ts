@@ -84,51 +84,61 @@ export const PlanCourseResponse = zod.object({
 });
 
 /**
+ * Public endpoint — no authentication required. Used for learner preview share-links.
  * @summary Get course by ID with full outline
  */
 export const GetCourseParams = zod.object({
   id: zod.coerce.string(),
 });
 
-export const GetCourseResponse = zod.object({
-  id: zod.string(),
-  userId: zod.string(),
-  title: zod.string(),
-  description: zod.string().nullish(),
-  status: zod.enum([
-    "draft",
-    "planning",
-    "generating",
-    "review",
-    "published",
-    "archived",
-  ]),
-  template: zod.string(),
-  courseBrief: zod.object({}).passthrough(),
-  createdAt: zod.string(),
-  updatedAt: zod.string(),
-  publishedAt: zod.string().nullish(),
-  modules: zod.array(
-    zod.object({
-      id: zod.string(),
-      courseId: zod.string(),
-      title: zod.string(),
-      objective: zod.string().nullish(),
-      sortOrder: zod.number(),
-      status: zod.enum(["queued", "generating", "ready", "edited"]),
-      createdAt: zod.string(),
-      pages: zod.array(
-        zod.object({
-          id: zod.string(),
-          moduleId: zod.string(),
-          title: zod.string(),
-          sortOrder: zod.number(),
-          createdAt: zod.string(),
-        }),
+export const GetCourseResponse = zod
+  .object({
+    id: zod.string(),
+    userId: zod
+      .string()
+      .optional()
+      .describe(
+        "Only present when caller is authenticated as the owner. Omitted from public\/preview responses.",
       ),
-    }),
-  ),
-});
+    title: zod.string(),
+    description: zod.string().nullish(),
+    status: zod.enum([
+      "draft",
+      "planning",
+      "generating",
+      "review",
+      "published",
+      "archived",
+    ]),
+    template: zod.string(),
+    courseBrief: zod.object({}).passthrough().optional(),
+    createdAt: zod.string(),
+    updatedAt: zod.string(),
+    publishedAt: zod.string().nullish(),
+    modules: zod.array(
+      zod.object({
+        id: zod.string(),
+        courseId: zod.string(),
+        title: zod.string(),
+        objective: zod.string().nullish(),
+        sortOrder: zod.number(),
+        status: zod.enum(["queued", "generating", "ready", "edited"]),
+        createdAt: zod.string(),
+        pages: zod.array(
+          zod.object({
+            id: zod.string(),
+            moduleId: zod.string(),
+            title: zod.string(),
+            sortOrder: zod.number(),
+            createdAt: zod.string(),
+          }),
+        ),
+      }),
+    ),
+  })
+  .describe(
+    "Returned by the public GET \/courses\/{id} endpoint. userId is omitted from the public response.",
+  );
 
 /**
  * @summary Update course metadata
@@ -353,6 +363,7 @@ export const DeletePageParams = zod.object({
 });
 
 /**
+ * Public endpoint — no authentication required. Used for learner preview share-links.
  * @summary List blocks for a page
  */
 export const ListBlocksParams = zod.object({

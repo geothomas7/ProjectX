@@ -349,6 +349,7 @@ export const usePlanCourse = <
 };
 
 /**
+ * Public endpoint — no authentication required. Used for learner preview share-links.
  * @summary Get course by ID with full outline
  */
 export const getGetCourseUrl = (id: string) => {
@@ -1506,6 +1507,7 @@ export const useDeletePage = <
 };
 
 /**
+ * Public endpoint — no authentication required. Used for learner preview share-links.
  * @summary List blocks for a page
  */
 export const getListBlocksUrl = (pageId: string) => {

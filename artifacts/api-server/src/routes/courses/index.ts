@@ -124,7 +124,6 @@ router.get("/courses/:id", async (req, res): Promise<void> => {
   }));
   res.json({
     id: course.id,
-    userId: course.userId,
     title: course.title,
     description: course.description,
     status: course.status,

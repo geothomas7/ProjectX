@@ -9,15 +9,19 @@ import type { CourseWithModulesCourseBrief } from "./courseWithModulesCourseBrie
 import type { CourseWithModulesStatus } from "./courseWithModulesStatus";
 import type { ModuleWithPages } from "./moduleWithPages";
 
+/**
+ * Returned by the public GET /courses/{id} endpoint. userId is omitted from the public response.
+ */
 export interface CourseWithModules {
   id: string;
-  userId: string;
+  /** Only present when caller is authenticated as the owner. Omitted from public/preview responses. */
+  userId?: string;
   title: string;
   /** @nullable */
   description?: string | null;
   status: CourseWithModulesStatus;
   template: string;
-  courseBrief: CourseWithModulesCourseBrief;
+  courseBrief?: CourseWithModulesCourseBrief;
   createdAt: string;
   updatedAt: string;
   /** @nullable */

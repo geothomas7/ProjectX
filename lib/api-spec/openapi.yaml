@@ -87,6 +87,7 @@ paths:
       operationId: getCourse
       tags: [courses]
       summary: Get course by ID with full outline
+      description: Public endpoint — no authentication required. Used for learner preview share-links.
       parameters:
         - name: id
           in: path
@@ -388,6 +389,7 @@ paths:
       operationId: listBlocks
       tags: [blocks]
       summary: List blocks for a page
+      description: Public endpoint — no authentication required. Used for learner preview share-links.
       parameters:
         - name: pageId
           in: path
@@ -547,11 +549,13 @@ components:
 
     CourseWithModules:
       type: object
+      description: Returned by the public GET /courses/{id} endpoint. userId is omitted from the public response.
       properties:
         id:
           type: string
         userId:
           type: string
+          description: Only present when caller is authenticated as the owner. Omitted from public/preview responses.
         title:
           type: string
         description:
@@ -573,7 +577,7 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/ModuleWithPages"
-      required: [id, userId, title, status, template, courseBrief, createdAt, updatedAt, modules]
+      required: [id, title, status, template, createdAt, updatedAt, modules]
 
     CoursePlan:
       type: object
