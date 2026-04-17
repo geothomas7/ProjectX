@@ -1,4 +1,4 @@
-import { useGetCourse, useGenerateCourse, useUpdateCourse, useUpdateModule, useDeleteModule, useCreateModule, useUpdatePage, useDeletePage, useCreatePage, useListCourseMessages, useRefinePlan } from "@workspace/api-client-react";
+import { useGetCourse, useGenerateCourse, useUpdateCourse, useUpdateModule, useDeleteModule, useCreateModule, useUpdatePage, useDeletePage, useCreatePage, useListCourseMessages, useRefinePlan, useListCourseVersions, useRestoreCourseVersion } from "@workspace/api-client-react";
 import { useLocation, useParams } from "wouter";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -6,10 +6,11 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Label } from "@/components/ui/label";
 import { useToast } from "@/hooks/use-toast";
+import { ToastAction } from "@/components/ui/toast";
 import { Loader2, Plus, Trash2, ChevronDown, ChevronRight, ArrowLeft, Send, Sparkles } from "lucide-react";
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { useQueryClient } from "@tanstack/react-query";
-import { getGetCourseQueryKey, getListCourseMessagesQueryKey } from "@workspace/api-client-react";
+import { getGetCourseQueryKey, getListCourseMessagesQueryKey, getListCourseVersionsQueryKey } from "@workspace/api-client-react";
 import { useDocumentTitle } from "@/hooks/use-document-title";
 
 interface LocalModule {
@@ -39,6 +40,57 @@ export default function Plan() {
   const deletePage = useDeletePage();
   const createPage = useCreatePage();
   const refinePlan = useRefinePlan();
+  const { data: versions = [] } = useListCourseVersions(id, { query: { refetchInterval: 5000 } as never });
+  const restoreVersion = useRestoreCourseVersion();
+  const lastVersionIdRef = useRef<string | null>(null);
+  const suppressNextVersionRef = useRef(false);
+
+  useEffect(() => {
+    const newest = versions[0];
+    const previous = versions[1];
+    if (!newest) return;
+    if (lastVersionIdRef.current === null) {
+      lastVersionIdRef.current = newest.id;
+      return;
+    }
+    if (newest.id === lastVersionIdRef.current) return;
+    lastVersionIdRef.current = newest.id;
+    if (suppressNextVersionRef.current) {
+      suppressNextVersionRef.current = false;
+      return;
+    }
+    if (!previous) return;
+    toast({
+      title: "Changes saved",
+      description: `Checkpoint v${newest.version} · ${newest.label}`,
+      duration: 15000,
+      action: (
+        <ToastAction
+          altText="Undo last change"
+          data-testid="toast-undo"
+          onClick={() => {
+            suppressNextVersionRef.current = true;
+            restoreVersion.mutate(
+              { id, versionId: previous.id },
+              {
+                onSuccess: () => {
+                  queryClient.invalidateQueries({ queryKey: getGetCourseQueryKey(id) });
+                  queryClient.invalidateQueries({ queryKey: getListCourseVersionsQueryKey(id) });
+                  toast({ title: "Reverted", description: `Restored to v${previous.version}.` });
+                },
+                onError: (err: unknown) => {
+                  suppressNextVersionRef.current = false;
+                  toast({ title: "Undo failed", description: err instanceof Error ? err.message : "Unknown error", variant: "destructive" });
+                },
+              }
+            );
+          }}
+        >
+          Undo
+        </ToastAction>
+      ),
+    });
+  }, [versions, id, queryClient, restoreVersion, toast]);
 
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");

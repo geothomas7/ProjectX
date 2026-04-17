@@ -16,6 +16,8 @@ import { ScrollArea } from "@/components/ui/scroll-area";
 import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuItem } from "@/components/ui/dropdown-menu";
+import { ToastAction } from "@/components/ui/toast";
+import { useToast } from "@/hooks/use-toast";
 import {
   ArrowLeft, Play, Layout, Type, MessageSquare, Image as ImageIcon,
   CheckSquare, Minus, ListCollapse, Plus, Video, Check, Loader2, ChevronDown, ChevronRight, PlayCircle, Menu,
@@ -94,7 +96,7 @@ export default function Editor() {
   const updateCourse = useUpdateCourse();
   const createModule = useCreateModule();
   const createPage = useCreatePage();
-  const { data: versions = [] } = useListCourseVersions(id);
+  const { data: versions = [] } = useListCourseVersions(id, { query: { refetchInterval: 5000 } as never });
   const { data: health } = useGetCourseHealth(id);
   const restoreVersion = useRestoreCourseVersion();
   const runHealth = useRunCourseHealth();
@@ -111,6 +113,57 @@ export default function Editor() {
   const titleInitRef = useRef<string | null>(null);
   const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const healthTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const lastVersionIdRef = useRef<string | null>(null);
+  const suppressNextVersionRef = useRef(false);
+  const { toast } = useToast();
+
+  // Undo toast: detect new checkpoints and offer one-click revert to the prior version.
+  useEffect(() => {
+    const newest = versions[0];
+    const previous = versions[1];
+    if (!newest) return;
+    if (lastVersionIdRef.current === null) {
+      lastVersionIdRef.current = newest.id;
+      return;
+    }
+    if (newest.id === lastVersionIdRef.current) return;
+    lastVersionIdRef.current = newest.id;
+    if (suppressNextVersionRef.current) {
+      suppressNextVersionRef.current = false;
+      return;
+    }
+    if (!previous) return;
+    toast({
+      title: "Changes saved",
+      description: `Checkpoint v${newest.version} · ${newest.label}`,
+      duration: 15000,
+      action: (
+        <ToastAction
+          altText="Undo last change"
+          data-testid="toast-undo"
+          onClick={() => {
+            suppressNextVersionRef.current = true;
+            restoreVersion.mutate(
+              { id, versionId: previous.id },
+              {
+                onSuccess: () => {
+                  queryClient.invalidateQueries({ queryKey: getGetCourseQueryKey(id) });
+                  queryClient.invalidateQueries({ queryKey: getListCourseVersionsQueryKey(id) });
+                  toast({ title: "Reverted", description: `Restored to v${previous.version}.` });
+                },
+                onError: (err: unknown) => {
+                  suppressNextVersionRef.current = false;
+                  toast({ title: "Undo failed", description: err instanceof Error ? err.message : "Unknown error", variant: "destructive" });
+                },
+              }
+            );
+          }}
+        >
+          Undo
+        </ToastAction>
+      ),
+    });
+  }, [versions, id, queryClient, restoreVersion, toast]);
 
   // Honor ?panel=health from /review redirect
   useEffect(() => {
