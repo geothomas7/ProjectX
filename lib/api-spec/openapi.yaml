@@ -3,13 +3,23 @@ info:
   # Do not change the title, if the title changes, the import paths will be broken
   title: Api
   version: 0.1.0
-  description: API specification
+  description: AI-powered course authoring tool API
 servers:
   - url: /api
     description: Base API path
 tags:
   - name: health
     description: Health operations
+  - name: auth
+    description: Authentication operations
+  - name: courses
+    description: Course management
+  - name: modules
+    description: Module management
+  - name: pages
+    description: Page management
+  - name: blocks
+    description: Block management
 paths:
   /healthz:
     get:
@@ -24,6 +34,466 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/HealthStatus"
+
+  /auth/me:
+    get:
+      operationId: getMe
+      tags: [auth]
+      summary: Get current user
+      responses:
+        "200":
+          description: Current user profile
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UserProfile"
+        "401":
+          description: Unauthorized
+
+  /courses:
+    get:
+      operationId: listCourses
+      tags: [courses]
+      summary: List user courses
+      responses:
+        "200":
+          description: List of courses
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Course"
+    post:
+      operationId: planCourse
+      tags: [courses]
+      summary: Create course plan using AI
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PlanCourseRequest"
+      responses:
+        "200":
+          description: Course plan created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CoursePlan"
+
+  /courses/{id}:
+    get:
+      operationId: getCourse
+      tags: [courses]
+      summary: Get course by ID with full outline
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Course with modules
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CourseWithModules"
+        "404":
+          description: Not found
+    patch:
+      operationId: updateCourse
+      tags: [courses]
+      summary: Update course metadata
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateCourseRequest"
+      responses:
+        "200":
+          description: Updated course
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Course"
+    delete:
+      operationId: deleteCourse
+      tags: [courses]
+      summary: Delete a course
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "204":
+          description: Deleted
+
+  /courses/{id}/generate:
+    post:
+      operationId: generateCourse
+      tags: [courses]
+      summary: Start AI content generation for a course
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/GenerateCourseRequest"
+      responses:
+        "200":
+          description: Generation started
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GenerationStatus"
+
+  /courses/{id}/review:
+    post:
+      operationId: reviewCourse
+      tags: [courses]
+      summary: Run AI quality review on course
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Quality review report
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/QualityReport"
+
+  /courses/{id}/export-scorm:
+    get:
+      operationId: exportScorm
+      tags: [courses]
+      summary: Export course as SCORM 1.2 ZIP
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: SCORM ZIP file
+          content:
+            application/zip:
+              schema:
+                type: string
+                format: binary
+
+  /courses/{courseId}/modules:
+    get:
+      operationId: listModules
+      tags: [modules]
+      summary: List modules for a course
+      parameters:
+        - name: courseId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: List of modules with pages
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/ModuleWithPages"
+    post:
+      operationId: createModule
+      tags: [modules]
+      summary: Create a new module
+      parameters:
+        - name: courseId
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateModuleRequest"
+      responses:
+        "200":
+          description: Created module
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Module"
+
+  /courses/{courseId}/modules/{moduleId}:
+    patch:
+      operationId: updateModule
+      tags: [modules]
+      summary: Update a module
+      parameters:
+        - name: courseId
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: moduleId
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateModuleRequest"
+      responses:
+        "200":
+          description: Updated module
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Module"
+    delete:
+      operationId: deleteModule
+      tags: [modules]
+      summary: Delete a module
+      parameters:
+        - name: courseId
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: moduleId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "204":
+          description: Deleted
+
+  /courses/{courseId}/modules/{moduleId}/pages:
+    post:
+      operationId: createPage
+      tags: [pages]
+      summary: Create a new page in a module
+      parameters:
+        - name: courseId
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: moduleId
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreatePageRequest"
+      responses:
+        "200":
+          description: Created page
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Page"
+
+  /courses/{courseId}/modules/{moduleId}/pages/{pageId}:
+    patch:
+      operationId: updatePage
+      tags: [pages]
+      summary: Update a page
+      parameters:
+        - name: courseId
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: moduleId
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: pageId
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdatePageRequest"
+      responses:
+        "200":
+          description: Updated page
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Page"
+    delete:
+      operationId: deletePage
+      tags: [pages]
+      summary: Delete a page
+      parameters:
+        - name: courseId
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: moduleId
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: pageId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "204":
+          description: Deleted
+
+  /pages/{pageId}/blocks:
+    get:
+      operationId: listBlocks
+      tags: [blocks]
+      summary: List blocks for a page
+      parameters:
+        - name: pageId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Blocks for the page
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Block"
+    post:
+      operationId: createBlock
+      tags: [blocks]
+      summary: Create a new block
+      parameters:
+        - name: pageId
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateBlockRequest"
+      responses:
+        "200":
+          description: Created block
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Block"
+
+  /blocks/{blockId}:
+    patch:
+      operationId: updateBlock
+      tags: [blocks]
+      summary: Update a block's content
+      parameters:
+        - name: blockId
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateBlockRequest"
+      responses:
+        "200":
+          description: Updated block
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Block"
+    delete:
+      operationId: deleteBlock
+      tags: [blocks]
+      summary: Delete a block
+      parameters:
+        - name: blockId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "204":
+          description: Deleted
+
+  /blocks/{blockId}/move:
+    post:
+      operationId: moveBlock
+      tags: [blocks]
+      summary: Reorder a block within its page
+      parameters:
+        - name: blockId
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/MoveBlockRequest"
+      responses:
+        "200":
+          description: Moved successfully
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok:
+                    type: boolean
+                required: [ok]
+
 components:
   schemas:
     HealthStatus:
@@ -34,3 +504,328 @@ components:
       required:
         - status
 
+    UserProfile:
+      type: object
+      properties:
+        id:
+          type: string
+        email:
+          type: string
+        fullName:
+          type: ["string", "null"]
+        orgName:
+          type: ["string", "null"]
+        createdAt:
+          type: string
+      required: [id, email]
+
+    Course:
+      type: object
+      properties:
+        id:
+          type: string
+        userId:
+          type: string
+        title:
+          type: string
+        description:
+          type: ["string", "null"]
+        status:
+          type: string
+          enum: [draft, planning, generating, review, published, archived]
+        template:
+          type: string
+        courseBrief:
+          type: object
+        createdAt:
+          type: string
+        updatedAt:
+          type: string
+        publishedAt:
+          type: ["string", "null"]
+      required: [id, userId, title, status, template, courseBrief, createdAt, updatedAt]
+
+    CourseWithModules:
+      type: object
+      properties:
+        id:
+          type: string
+        userId:
+          type: string
+        title:
+          type: string
+        description:
+          type: ["string", "null"]
+        status:
+          type: string
+          enum: [draft, planning, generating, review, published, archived]
+        template:
+          type: string
+        courseBrief:
+          type: object
+        createdAt:
+          type: string
+        updatedAt:
+          type: string
+        publishedAt:
+          type: ["string", "null"]
+        modules:
+          type: array
+          items:
+            $ref: "#/components/schemas/ModuleWithPages"
+      required: [id, userId, title, status, template, courseBrief, createdAt, updatedAt, modules]
+
+    CoursePlan:
+      type: object
+      properties:
+        courseId:
+          type: string
+        title:
+          type: string
+        description:
+          type: string
+        estimatedDurationMinutes:
+          type: integer
+        learningOutcomes:
+          type: array
+          items:
+            type: string
+        modules:
+          type: array
+          items:
+            type: object
+            properties:
+              id:
+                type: string
+              title:
+                type: string
+              objective:
+                type: string
+              pages:
+                type: array
+                items:
+                  type: object
+                  properties:
+                    id:
+                      type: string
+                    title:
+                      type: string
+                    description:
+                      type: string
+                  required: [id, title, description]
+            required: [id, title, objective, pages]
+        assessment:
+          type: object
+        recommendedTone:
+          type: string
+      required: [courseId, title, description, estimatedDurationMinutes, learningOutcomes, modules, recommendedTone]
+
+    GenerationStatus:
+      type: object
+      properties:
+        courseId:
+          type: string
+        status:
+          type: string
+        totalModules:
+          type: integer
+        completedModules:
+          type: integer
+      required: [courseId, status, totalModules, completedModules]
+
+    QualityReport:
+      type: object
+      properties:
+        checks:
+          type: array
+          items:
+            type: object
+        estimatedDurationMinutes:
+          type: integer
+        overallStatus:
+          type: string
+        summary:
+          type: string
+      required: [checks, estimatedDurationMinutes, overallStatus, summary]
+
+    Module:
+      type: object
+      properties:
+        id:
+          type: string
+        courseId:
+          type: string
+        title:
+          type: string
+        objective:
+          type: ["string", "null"]
+        sortOrder:
+          type: integer
+        status:
+          type: string
+          enum: [queued, generating, ready, edited]
+        createdAt:
+          type: string
+      required: [id, courseId, title, sortOrder, status, createdAt]
+
+    ModuleWithPages:
+      type: object
+      properties:
+        id:
+          type: string
+        courseId:
+          type: string
+        title:
+          type: string
+        objective:
+          type: ["string", "null"]
+        sortOrder:
+          type: integer
+        status:
+          type: string
+          enum: [queued, generating, ready, edited]
+        createdAt:
+          type: string
+        pages:
+          type: array
+          items:
+            $ref: "#/components/schemas/Page"
+      required: [id, courseId, title, sortOrder, status, createdAt, pages]
+
+    Page:
+      type: object
+      properties:
+        id:
+          type: string
+        moduleId:
+          type: string
+        title:
+          type: string
+        sortOrder:
+          type: integer
+        createdAt:
+          type: string
+      required: [id, moduleId, title, sortOrder, createdAt]
+
+    Block:
+      type: object
+      properties:
+        id:
+          type: string
+        pageId:
+          type: string
+        type:
+          type: string
+          enum: [text, image, callout, quiz, scenario, video, accordion, divider]
+        content:
+          type: object
+        sortOrder:
+          type: integer
+        createdAt:
+          type: string
+        updatedAt:
+          type: string
+      required: [id, pageId, type, content, sortOrder, createdAt, updatedAt]
+
+    PlanCourseRequest:
+      type: object
+      properties:
+        prompt:
+          type: string
+        audienceLevel:
+          type: string
+          enum: [beginner, intermediate, advanced]
+        courseLength:
+          type: string
+          enum: [quick, standard, comprehensive]
+      required: [prompt, audienceLevel, courseLength]
+
+    UpdateCourseRequest:
+      type: object
+      properties:
+        title:
+          type: string
+        description:
+          type: string
+        status:
+          type: string
+        template:
+          type: string
+        courseBrief:
+          type: object
+
+    GenerateCourseRequest:
+      type: object
+      properties:
+        tone:
+          type: string
+          enum: [professional, conversational, scenario_based, technical]
+        courseBrief:
+          type: object
+      required: [tone]
+
+    CreateModuleRequest:
+      type: object
+      properties:
+        title:
+          type: string
+        objective:
+          type: string
+        sortOrder:
+          type: integer
+      required: [title]
+
+    UpdateModuleRequest:
+      type: object
+      properties:
+        title:
+          type: string
+        objective:
+          type: string
+        sortOrder:
+          type: integer
+        status:
+          type: string
+
+    CreatePageRequest:
+      type: object
+      properties:
+        title:
+          type: string
+        sortOrder:
+          type: integer
+      required: [title]
+
+    UpdatePageRequest:
+      type: object
+      properties:
+        title:
+          type: string
+        sortOrder:
+          type: integer
+
+    CreateBlockRequest:
+      type: object
+      properties:
+        type:
+          type: string
+          enum: [text, image, callout, quiz, scenario, video, accordion, divider]
+        content:
+          type: object
+        sortOrder:
+          type: integer
+      required: [type, content]
+
+    UpdateBlockRequest:
+      type: object
+      properties:
+        content:
+          type: object
+
+    MoveBlockRequest:
+      type: object
+      properties:
+        direction:
+          type: string
+          enum: [up, down]
+      required: [direction]

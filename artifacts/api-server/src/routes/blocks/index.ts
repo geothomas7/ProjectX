@@ -1,0 +1,116 @@
+import { Router, type IRouter } from "express";
+import { db, blocksTable, pagesTable, modulesTable, coursesTable } from "@workspace/db";
+import { eq, and, asc, gt, lt, sql } from "drizzle-orm";
+import { requireAuth } from "../../lib/auth";
+
+const router: IRouter = Router();
+type AuthReq = typeof import("express").request & { userId: string };
+
+async function verifyPageAccess(userId: string, pageId: string): Promise<boolean> {
+  const [page] = await db.select().from(pagesTable).where(eq(pagesTable.id, pageId));
+  if (!page) return false;
+  const [mod] = await db.select().from(modulesTable).where(eq(modulesTable.id, page.moduleId));
+  if (!mod) return false;
+  const [course] = await db.select().from(coursesTable).where(and(eq(coursesTable.id, mod.courseId), eq(coursesTable.userId, userId)));
+  return !!course;
+}
+
+router.get("/pages/:pageId/blocks", async (req, res): Promise<void> => {
+  const pageId = Array.isArray(req.params.pageId) ? req.params.pageId[0] : req.params.pageId;
+  const blocks = await db.select().from(blocksTable).where(eq(blocksTable.pageId, pageId)).orderBy(asc(blocksTable.sortOrder));
+  res.json(blocks.map(b => ({
+    id: b.id,
+    pageId: b.pageId,
+    type: b.type,
+    content: b.content,
+    sortOrder: b.sortOrder,
+    createdAt: b.createdAt,
+    updatedAt: b.updatedAt,
+  })));
+});
+
+router.post("/pages/:pageId/blocks", requireAuth, async (req, res): Promise<void> => {
+  const userId = (req as unknown as AuthReq).userId;
+  const pageId = Array.isArray(req.params.pageId) ? req.params.pageId[0] : req.params.pageId;
+  const hasAccess = await verifyPageAccess(userId, pageId);
+  if (!hasAccess) {
+    res.status(404).json({ error: "Page not found" });
+    return;
+  }
+  const { type, content, sortOrder } = req.body;
+  if (!type || content == null) {
+    res.status(400).json({ error: "type and content are required" });
+    return;
+  }
+  const [block] = await db.insert(blocksTable).values({ pageId, type, content, sortOrder: sortOrder ?? 0 }).returning();
+  res.json({ id: block.id, pageId: block.pageId, type: block.type, content: block.content, sortOrder: block.sortOrder, createdAt: block.createdAt, updatedAt: block.updatedAt });
+});
+
+router.patch("/blocks/:blockId", requireAuth, async (req, res): Promise<void> => {
+  const userId = (req as unknown as AuthReq).userId;
+  const blockId = Array.isArray(req.params.blockId) ? req.params.blockId[0] : req.params.blockId;
+  const [block] = await db.select().from(blocksTable).where(eq(blocksTable.id, blockId));
+  if (!block) {
+    res.status(404).json({ error: "Block not found" });
+    return;
+  }
+  const hasAccess = await verifyPageAccess(userId, block.pageId);
+  if (!hasAccess) {
+    res.status(403).json({ error: "Forbidden" });
+    return;
+  }
+  const { content } = req.body;
+  if (content == null) {
+    res.status(400).json({ error: "content is required" });
+    return;
+  }
+  const [updated] = await db.update(blocksTable).set({ content }).where(eq(blocksTable.id, blockId)).returning();
+  res.json({ id: updated.id, pageId: updated.pageId, type: updated.type, content: updated.content, sortOrder: updated.sortOrder, createdAt: updated.createdAt, updatedAt: updated.updatedAt });
+});
+
+router.delete("/blocks/:blockId", requireAuth, async (req, res): Promise<void> => {
+  const userId = (req as unknown as AuthReq).userId;
+  const blockId = Array.isArray(req.params.blockId) ? req.params.blockId[0] : req.params.blockId;
+  const [block] = await db.select().from(blocksTable).where(eq(blocksTable.id, blockId));
+  if (!block) {
+    res.status(404).json({ error: "Block not found" });
+    return;
+  }
+  const hasAccess = await verifyPageAccess(userId, block.pageId);
+  if (!hasAccess) {
+    res.status(403).json({ error: "Forbidden" });
+    return;
+  }
+  await db.delete(blocksTable).where(eq(blocksTable.id, blockId));
+  res.sendStatus(204);
+});
+
+router.post("/blocks/:blockId/move", requireAuth, async (req, res): Promise<void> => {
+  const userId = (req as unknown as AuthReq).userId;
+  const blockId = Array.isArray(req.params.blockId) ? req.params.blockId[0] : req.params.blockId;
+  const [block] = await db.select().from(blocksTable).where(eq(blocksTable.id, blockId));
+  if (!block) {
+    res.status(404).json({ error: "Block not found" });
+    return;
+  }
+  const hasAccess = await verifyPageAccess(userId, block.pageId);
+  if (!hasAccess) {
+    res.status(403).json({ error: "Forbidden" });
+    return;
+  }
+  const { direction } = req.body;
+  const allBlocks = await db.select().from(blocksTable).where(eq(blocksTable.pageId, block.pageId)).orderBy(asc(blocksTable.sortOrder));
+  const idx = allBlocks.findIndex(b => b.id === blockId);
+  if (direction === "up" && idx > 0) {
+    const prev = allBlocks[idx - 1];
+    await db.update(blocksTable).set({ sortOrder: prev.sortOrder }).where(eq(blocksTable.id, block.id));
+    await db.update(blocksTable).set({ sortOrder: block.sortOrder }).where(eq(blocksTable.id, prev.id));
+  } else if (direction === "down" && idx < allBlocks.length - 1) {
+    const next = allBlocks[idx + 1];
+    await db.update(blocksTable).set({ sortOrder: next.sortOrder }).where(eq(blocksTable.id, block.id));
+    await db.update(blocksTable).set({ sortOrder: block.sortOrder }).where(eq(blocksTable.id, next.id));
+  }
+  res.json({ ok: true });
+});
+
+export default router;

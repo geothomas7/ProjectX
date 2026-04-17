@@ -1,0 +1,31 @@
+kind = "web"
+previewPath = "/"
+title = "AI Course Builder"
+version = "1.0.0"
+id = "artifacts/course-builder"
+router = "path"
+
+[[integratedSkills]]
+name = "react-vite"
+version = "1.0.0"
+
+[[services]]
+name = "web"
+paths = [ "/" ]
+localPort = 22263
+
+[services.development]
+run = "pnpm --filter @workspace/course-builder run dev"
+
+[services.production]
+build = [ "pnpm", "--filter", "@workspace/course-builder", "run", "build" ]
+publicDir = "artifacts/course-builder/dist/public"
+serve = "static"
+
+[[services.production.rewrites]]
+from = "/*"
+to = "/index.html"
+
+[services.env]
+PORT = "22263"
+BASE_PATH = "/"

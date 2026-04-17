@@ -1,0 +1,91 @@
+import { useLocation, useParams } from "wouter";
+import { useGetCourse } from "@workspace/api-client-react";
+import { Button } from "@/components/ui/button";
+import { Card, CardHeader, CardTitle, CardDescription, CardContent } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
+import { useToast } from "@/hooks/use-toast";
+import { ArrowLeft, Download, Link as LinkIcon, CheckCircle2 } from "lucide-react";
+import { useState } from "react";
+
+export default function Publish() {
+  const params = useParams();
+  const id = params.id!;
+  const [, setLocation] = useLocation();
+  const { toast } = useToast();
+  const { data: course } = useGetCourse(id);
+
+  const [copied, setCopied] = useState(false);
+
+  const previewUrl = `${window.location.origin}/preview/${id}`;
+
+  const handleCopyLink = () => {
+    navigator.clipboard.writeText(previewUrl);
+    setCopied(true);
+    toast({ title: "Link copied to clipboard!" });
+    setTimeout(() => setCopied(false), 2000);
+  };
+
+  const handleDownloadScorm = () => {
+    window.location.href = `/api/courses/${id}/export-scorm`;
+  };
+
+  return (
+    <div className="min-h-screen bg-surface flex flex-col">
+      <header className="h-14 bg-card border-b flex items-center px-4 shrink-0">
+        <Button variant="ghost" className="gap-2" onClick={() => setLocation(`/course/${id}/edit`)}>
+          <ArrowLeft className="w-4 h-4" /> Back to Editor
+        </Button>
+      </header>
+
+      <main className="flex-1 p-6 flex items-center justify-center">
+        <div className="w-full max-w-4xl">
+          <div className="text-center mb-10">
+            <div className="w-16 h-16 bg-success/10 text-success rounded-full flex items-center justify-center mx-auto mb-4">
+              <CheckCircle2 className="w-8 h-8" />
+            </div>
+            <h1 className="text-3xl font-bold text-foreground">Course Ready!</h1>
+            <p className="text-muted-foreground mt-2 text-lg">Your course "{course?.title}" is ready to be shared with learners.</p>
+          </div>
+
+          <div className="grid md:grid-cols-2 gap-6">
+            <Card className="border-2 hover:border-primary/50 transition-colors">
+              <CardHeader>
+                <div className="w-10 h-10 bg-primary/10 text-primary rounded-lg flex items-center justify-center mb-2">
+                  <Download className="w-5 h-5" />
+                </div>
+                <CardTitle>SCORM Package</CardTitle>
+                <CardDescription>Download a SCORM 1.2 compatible ZIP file to upload to your Learning Management System.</CardDescription>
+              </CardHeader>
+              <CardContent>
+                <Button className="w-full gap-2 h-12 text-base" onClick={handleDownloadScorm}>
+                  <Download className="w-5 h-5" /> Download .zip
+                </Button>
+              </CardContent>
+            </Card>
+
+            <Card className="border-2 hover:border-primary/50 transition-colors">
+              <CardHeader>
+                <div className="w-10 h-10 bg-accent/10 text-accent rounded-lg flex items-center justify-center mb-2">
+                  <LinkIcon className="w-5 h-5" />
+                </div>
+                <CardTitle>Share Link</CardTitle>
+                <CardDescription>Share a direct link to the learner preview. No login required to view.</CardDescription>
+              </CardHeader>
+              <CardContent className="space-y-4">
+                <div className="flex gap-2">
+                  <Input readOnly value={previewUrl} className="bg-muted/50" />
+                  <Button variant={copied ? "secondary" : "default"} onClick={handleCopyLink} className="min-w-[100px]">
+                    {copied ? "Copied!" : "Copy"}
+                  </Button>
+                </div>
+                <Button variant="outline" className="w-full gap-2 h-12" onClick={() => window.open(previewUrl, '_blank')}>
+                  Open Preview <LinkIcon className="w-4 h-4" />
+                </Button>
+              </CardContent>
+            </Card>
+          </div>
+        </div>
+      </main>
+    </div>
+  );
+}
