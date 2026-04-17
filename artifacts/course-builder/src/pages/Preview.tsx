@@ -93,7 +93,11 @@ export default function Preview() {
           <span className="text-xs font-medium text-muted-foreground whitespace-nowrap">
             {currentIndex + 1} / {totalPages}
           </span>
-          <Progress value={progress} className="h-2 w-full max-w-[180px]" />
+          <Progress
+            value={progress}
+            aria-label={`Course progress: ${Math.round(progress)} percent`}
+            className="h-2 w-full max-w-[180px]"
+          />
         </div>
       </header>
 

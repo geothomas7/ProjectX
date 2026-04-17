@@ -16,29 +16,51 @@ SCORM 1.2.
 
 ## Accessibility check (`pnpm a11y`)
 
-Runs [axe-core](https://github.com/dequelabs/axe-core) against every public
-route's rendered markup and **exits non-zero on any serious or critical
-violation**. The script lives at `scripts/a11y.mjs` and:
+Runs [axe-core](https://github.com/dequelabs/axe-core) against the **running
+app** via Playwright + `@axe-core/playwright` and exits non-zero on any
+serious or critical violation. The script lives at `scripts/a11y.mjs` and:
 
-1. Renders each route's top-level component server-side via
-   `react-dom/server.renderToStaticMarkup`, with mocked Wouter and React-Query
-   providers (no network calls fire).
-2. Loads the resulting HTML into a `jsdom` window.
-3. Runs `axe.run()` with the WCAG 2.1 A/AA + best-practice rule sets.
-4. Prints a per-route report and exits `1` if any violation has impact
-   `serious` or `critical`.
+1. Signs up a temporary test user via `POST /api/auth/signup` and grabs the
+   `auth_token` cookie.
+2. Seeds a small course (one module + one page + one text block) directly via
+   `@workspace/db` so the authenticated routes have real data.
+3. Launches headless Chromium (`chromium-headless-shell`) with the auth cookie
+   pre-loaded.
+4. Visits each route, lets it render, and runs `AxeBuilder` with the
+   `wcag2a`, `wcag2aa`, `wcag21a`, and `wcag21aa` rule sets.
+5. Prints a per-route report and exits `1` if any violation has impact
+   `serious` or `critical`. Cleans up the seeded user/course on exit.
 
 ### Routes covered
 
-- `/` (Landing)
-- `/login`
-- `/signup`
-- 404 (Not Found)
+Public:
 
-Authenticated routes (`/dashboard`, `/course/:id/...`, `/preview/:id`) are not
-exercised here because they require a session; for those, runtime axe-core
-checks are wired into `main.tsx` via `@axe-core/react` (DEV mode only) and
-violations are reported in the browser console.
+- `/` — Landing
+- `/auth/login`
+- `/auth/signup`
+- `/__missing__` — Not Found
+
+Authenticated (signed-in cookie + seeded course):
+
+- `/dashboard`
+- `/create`
+- `/course/:id/plan`
+- `/course/:id/edit` — Block editor
+- `/course/:id/publish`
+- `/preview/:id` — Learner preview
+
+### Prerequisites
+
+The script needs the dev servers running and Chromium installed:
+
+```bash
+# one-time
+pnpm exec playwright install chromium-headless-shell
+
+# the API + web workflows must be running (they normally are via the
+# Replit workflows runner). The script defaults to APP_URL=http://localhost:80
+# and API_URL=http://localhost:80/api which match the artifact proxy.
+```
 
 ### Running it
 
@@ -46,21 +68,41 @@ violations are reported in the browser console.
 pnpm --filter @workspace/course-builder a11y
 ```
 
+Override URLs if needed:
+
+```bash
+APP_URL=http://localhost:80 API_URL=http://localhost:80/api \
+  pnpm --filter @workspace/course-builder a11y
+```
+
 Expected pass output:
 
 ```
 === Accessibility Report ===
 ✓ Landing (/) — no violations
-✓ Login (/login) — no violations
-✓ Signup (/signup) — no violations
-✓ Not Found — no violations
+✓ Login (/auth/login) — no violations
+✓ Signup (/auth/signup) — no violations
+✓ Not Found (/__missing__) — no violations
+✓ Dashboard (/dashboard) — no violations
+✓ Create (/create) — no violations
+✓ Plan (/course/:id/plan) — no violations
+✓ Editor (/course/:id/edit) — no violations
+✓ Publish (/course/:id/publish) — no violations
+✓ Preview (/preview/:id) — no violations
 
-Summary: 0 total violation(s) across 4 page(s); 0 serious/critical.
+Summary: 0 total violation(s) across 10 route(s); 0 serious/critical.
 PASS: no serious/critical accessibility violations.
 ```
 
 If a regression introduces a serious/critical violation, the script lists the
-rule, impact, and a link to the deque docs, then exits `1` so CI fails.
+rule, impact, target selector, and a link to the deque docs, then exits `1`
+so CI fails.
+
+### Runtime axe-core in DEV
+
+In addition to the headless check, `@axe-core/react` is wired into
+`src/main.tsx` (DEV-only). Violations are reported in the browser console
+while you develop.
 
 ## A11y conventions enforced in the codebase
 

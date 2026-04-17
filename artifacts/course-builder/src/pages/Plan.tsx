@@ -413,7 +413,7 @@ export default function Plan() {
                   onClick={() => setTone(t.id)}
                 >
                   <div className="font-semibold text-sm">{t.label}</div>
-                  <div className="text-xs text-muted-foreground mt-0.5">{t.desc}</div>
+                  <div className={`text-xs mt-0.5 ${tone === t.id ? "text-foreground/80" : "text-muted-foreground"}`}>{t.desc}</div>
                 </button>
               ))}
             </div>

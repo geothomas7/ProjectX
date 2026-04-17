@@ -20,7 +20,7 @@ export default function Dashboard() {
       case "generating": return "bg-warning/10 text-warning hover:bg-warning/20";
       case "draft":
       case "planning":
-      default: return "bg-muted text-muted-foreground hover:bg-muted/80";
+      default: return "bg-muted text-foreground hover:bg-muted/80";
     }
   };
 

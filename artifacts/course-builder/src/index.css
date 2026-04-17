@@ -89,7 +89,7 @@
   --destructive: 0 84% 60%; /* #EF4444 */
   --destructive-foreground: 0 0% 100%;
 
-  --success: 142 71% 45%; /* #22C55E */
+  --success: 142 72% 29%; /* #15803D – AA contrast on white & on bg-success/10 */
   --success-foreground: 0 0% 100%;
 
   --warning: 38 92% 50%; /* #F59E0B */
