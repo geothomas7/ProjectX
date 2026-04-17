@@ -5,7 +5,8 @@ import { z } from "zod/v4";
 export const usersTable = pgTable("users", {
   id: uuid("id").primaryKey().defaultRandom(),
   email: text("email").notNull().unique(),
-  passwordHash: text("password_hash").notNull(),
+  passwordHash: text("password_hash"),
+  externalAuthId: text("external_auth_id").unique(),
   fullName: text("full_name"),
   orgName: text("org_name"),
   logoUrl: text("logo_url"),

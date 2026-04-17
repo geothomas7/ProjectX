@@ -1,5 +1,6 @@
-import { Switch, Route, Router as WouterRouter } from "wouter";
+import { Switch, Route, Router as WouterRouter, useLocation } from "wouter";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { ClerkProvider } from "@clerk/react";
 import { Toaster } from "@/components/ui/toaster";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { AuthProvider } from "@/contexts/AuthContext";
@@ -21,15 +22,87 @@ import ReviewRedirect from "@/pages/ReviewRedirect";
 
 const queryClient = new QueryClient();
 
+const clerkPubKey = import.meta.env.VITE_CLERK_PUBLISHABLE_KEY;
+const clerkProxyUrl = import.meta.env.VITE_CLERK_PROXY_URL;
+
+if (!clerkPubKey) {
+  throw new Error(
+    "Missing VITE_CLERK_PUBLISHABLE_KEY — run setupClerkWhitelabelAuth().",
+  );
+}
+
+const basePath = import.meta.env.BASE_URL.replace(/\/$/, "");
+
+function stripBase(path: string): string {
+  return basePath && path.startsWith(basePath)
+    ? path.slice(basePath.length) || "/"
+    : path;
+}
+
+const clerkAppearance = {
+  options: {
+    logoPlacement: "inside" as const,
+    logoLinkUrl: basePath || "/",
+    logoImageUrl: `${window.location.origin}${basePath}/logo.svg`,
+  },
+  variables: {
+    colorPrimary: "hsl(192, 72%, 21%)",
+    colorBackground: "hsl(0, 0%, 100%)",
+    colorInputBackground: "hsl(0, 0%, 100%)",
+    colorText: "hsl(222, 47%, 11%)",
+    colorTextSecondary: "hsl(215, 19%, 38%)",
+    colorInputText: "hsl(222, 47%, 11%)",
+    colorNeutral: "hsl(222, 47%, 11%)",
+    borderRadius: "0.75rem",
+    fontFamily: "Inter, system-ui, sans-serif",
+    fontFamilyButtons: "Inter, system-ui, sans-serif",
+    fontSize: "0.95rem",
+  },
+  elements: {
+    rootBox: "w-full max-w-md",
+    cardBox:
+      "border border-border rounded-2xl w-full overflow-hidden shadow-sm bg-card",
+    card: "!shadow-none !border-0 !bg-transparent !rounded-none",
+    footer: "!shadow-none !border-0 !bg-transparent !rounded-none",
+    main: "gap-4",
+    headerTitle: "",
+    headerSubtitle: "",
+    socialButtonsBlockButton:
+      "border border-border bg-card hover:bg-muted/40 transition-colors",
+    socialButtonsBlockButtonText: "",
+    formFieldLabel: "",
+    formFieldInput:
+      "border border-border bg-card focus:border-primary focus:ring-2 focus:ring-primary/20",
+    formButtonPrimary:
+      "bg-primary hover:bg-primary/90 text-primary-foreground font-medium",
+    footerAction: "",
+    footerActionLink: "font-medium hover:underline",
+    footerActionText: "",
+    dividerLine: "bg-border",
+    dividerText: "",
+    identityPreviewEditButton: "",
+    formFieldSuccessText: "",
+    alert: "border border-destructive/20 bg-destructive/10 rounded-md",
+    alertText: "",
+    otpCodeFieldInput: "border border-border",
+    formFieldRow: "",
+    logoBox: "mb-2",
+    logoImage: "h-9",
+  },
+} as const;
+
 function Router() {
   return (
     <Switch>
       <Route path="/" component={Landing} />
+      {/* Trailing /* lets Clerk handle deep routes like /auth/login/factor-one */}
       <Route path="/auth/login" component={Login} />
+      <Route path="/auth/login/*?" component={Login} />
       <Route path="/auth/signup" component={Signup} />
-      
+      <Route path="/auth/signup/*?" component={Signup} />
+
       <Route path="/preview/:id" component={Preview} />
-      
+
       <Route path="/dashboard">
         {() => <AuthGuard><Dashboard /></AuthGuard>}
       </Route>
@@ -54,25 +127,53 @@ function Router() {
       <Route path="/settings/branding">
         {() => <AuthGuard><Branding /></AuthGuard>}
       </Route>
-      
+
       <Route component={NotFound} />
     </Switch>
   );
 }
 
+function ClerkProviderWithRoutes() {
+  const [, setLocation] = useLocation();
+  return (
+    <ClerkProvider
+      publishableKey={clerkPubKey}
+      proxyUrl={clerkProxyUrl}
+      appearance={clerkAppearance}
+      routerPush={(to) => setLocation(stripBase(to))}
+      routerReplace={(to) => setLocation(stripBase(to), { replace: true })}
+      localization={{
+        signIn: {
+          start: { title: "Welcome back", subtitle: "Log in to CourseAI" },
+        },
+        signUp: {
+          start: {
+            title: "Create your CourseAI account",
+            subtitle: "Start building AI-powered courses",
+          },
+        },
+      }}
+    >
+      <QueryClientProvider client={queryClient}>
+        <AuthProvider>
+          <TooltipProvider>
+            <a href="#main-content" className="skip-link">
+              Skip to main content
+            </a>
+            <Router />
+            <Toaster />
+          </TooltipProvider>
+        </AuthProvider>
+      </QueryClientProvider>
+    </ClerkProvider>
+  );
+}
+
 function App() {
   return (
-    <QueryClientProvider client={queryClient}>
-      <AuthProvider>
-        <TooltipProvider>
-          <WouterRouter base={import.meta.env.BASE_URL.replace(/\/$/, "")}>
-            <a href="#main-content" className="skip-link">Skip to main content</a>
-            <Router />
-          </WouterRouter>
-          <Toaster />
-        </TooltipProvider>
-      </AuthProvider>
-    </QueryClientProvider>
+    <WouterRouter base={basePath}>
+      <ClerkProviderWithRoutes />
+    </WouterRouter>
   );
 }
 

@@ -1,42 +1,113 @@
-import jwt from "jsonwebtoken";
 import type { Request, Response, NextFunction } from "express";
+import { getAuth, clerkClient } from "@clerk/express";
+import { db, usersTable } from "@workspace/db";
+import { eq, sql } from "drizzle-orm";
 
-const JWT_SECRET = process.env.SESSION_SECRET;
-if (!JWT_SECRET) {
-  throw new Error(
-    "SESSION_SECRET must be set. Generate one with: openssl rand -hex 32",
-  );
-}
-
-export interface AuthPayload {
-  userId: string;
-  email: string;
-}
-
-export function signToken(payload: AuthPayload): string {
-  return jwt.sign(payload, JWT_SECRET as string, { expiresIn: "7d" });
-}
-
-export function verifyToken(token: string): AuthPayload | null {
-  try {
-    return jwt.verify(token, JWT_SECRET as string) as AuthPayload;
-  } catch {
-    return null;
-  }
-}
-
-export function requireAuth(req: Request, res: Response, next: NextFunction): void {
-  const token = req.cookies?.["auth_token"];
-  if (!token) {
+/**
+ * requireAuth — Clerk-backed session guard.
+ *
+ * Verifies a Clerk session, then maps the Clerk user to our internal
+ * users.id (UUID). Existing email/password users created before the
+ * Clerk migration are matched by email on first sign-in (only if Clerk
+ * reports the email as verified) and "claimed" by setting
+ * users.external_auth_id. New Clerk users get a fresh row.
+ *
+ * Sets req.userId (internal UUID) and req.userEmail.
+ *
+ * Concurrency: the first-login mapping path uses INSERT ... ON CONFLICT
+ * (email) DO UPDATE so two simultaneous requests for the same brand-new
+ * Clerk user can't collide on the email unique constraint.
+ */
+export async function requireAuth(
+  req: Request,
+  res: Response,
+  next: NextFunction,
+): Promise<void> {
+  const auth = getAuth(req);
+  const clerkUserId = auth?.userId;
+  if (!clerkUserId) {
     res.status(401).json({ error: "Unauthorized" });
     return;
   }
-  const payload = verifyToken(token);
-  if (!payload) {
-    res.status(401).json({ error: "Invalid or expired token" });
-    return;
+
+  try {
+    // Fast path: Clerk user already linked to a local row.
+    let [user] = await db
+      .select()
+      .from(usersTable)
+      .where(eq(usersTable.externalAuthId, clerkUserId));
+
+    if (!user) {
+      // Pull the Clerk profile to discover the email + verification + name.
+      const clerkUser = await clerkClient.users.getUser(clerkUserId);
+      const primary = clerkUser.primaryEmailAddress;
+      const email = (
+        primary?.emailAddress ?? clerkUser.emailAddresses?.[0]?.emailAddress
+      )?.toLowerCase();
+      const verified =
+        primary?.verification?.status === "verified" ||
+        clerkUser.emailAddresses?.[0]?.verification?.status === "verified";
+
+      if (!email) {
+        res.status(401).json({ error: "Authenticated user has no email" });
+        return;
+      }
+
+      // SECURITY: Only allow email-based legacy claim when Clerk has
+      // verified the email. Without this check, a freshly-signed-up user
+      // with an unverified email matching a legacy account could take
+      // over that account's data.
+      if (!verified) {
+        res.status(401).json({ error: "Email is not verified" });
+        return;
+      }
+
+      const fullName =
+        [clerkUser.firstName, clerkUser.lastName]
+          .filter(Boolean)
+          .join(" ")
+          .trim() || null;
+
+      // Atomic upsert keyed on the email unique constraint:
+      //   - If no row exists for this email, insert one with external_auth_id.
+      //   - If a row already exists (legacy account or a concurrent first-
+      //     login request that beat us here), set its external_auth_id.
+      // The COALESCE ensures we don't overwrite an existing external_auth_id
+      // belonging to a different Clerk user — in that case the row is
+      // unchanged and we'll detect the conflict below.
+      const [upserted] = await db
+        .insert(usersTable)
+        .values({
+          email,
+          externalAuthId: clerkUserId,
+          fullName,
+        })
+        .onConflictDoUpdate({
+          target: usersTable.email,
+          set: {
+            externalAuthId: sql`COALESCE(${usersTable.externalAuthId}, EXCLUDED.external_auth_id)`,
+            fullName: sql`COALESCE(${usersTable.fullName}, EXCLUDED.full_name)`,
+          },
+        })
+        .returning();
+
+      if (upserted.externalAuthId !== clerkUserId) {
+        // The local row is already claimed by a different Clerk user —
+        // refuse to authenticate as it rather than silently overriding.
+        res
+          .status(409)
+          .json({ error: "Email is already linked to a different account" });
+        return;
+      }
+
+      user = upserted;
+    }
+
+    (req as Request & { userId: string; userEmail: string }).userId = user.id;
+    (req as Request & { userId: string; userEmail: string }).userEmail =
+      user.email;
+    next();
+  } catch (err) {
+    res.status(401).json({ error: "Failed to verify session" });
   }
-  (req as Request & { userId: string; userEmail: string }).userId = payload.userId;
-  (req as Request & { userId: string; userEmail: string }).userEmail = payload.email;
-  next();
 }

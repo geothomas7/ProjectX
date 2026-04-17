@@ -34,14 +34,14 @@ AI-powered e-learning course authoring tool. Users describe a course → Claude 
 
 - **Frontend**: `artifacts/course-builder` — React + Vite + wouter + TanStack Query + shadcn/ui
 - **Backend**: `artifacts/api-server` — Express 5 + Drizzle ORM + Postgres
-- **Auth**: Custom JWT in httpOnly cookie (`auth_token`, 7d). No third-party auth provider.
+- **Auth**: Clerk hosted auth (Google + email/password). Server uses `@clerk/express` `clerkMiddleware()` + `getAuth()`; client uses `@clerk/react` `<SignIn>` / `<SignUp>` widgets. Sessions live in Clerk-managed cookies — no custom JWT.
 - **AI**: Anthropic Claude (sonnet-4.5) via `@workspace/api-server/lib/claude.ts`
 - **SCORM**: Vanilla JS player + manifest emitted by `lib/scorm.ts`, zipped with JSZip
 
 ### Required environment variables
 
 - `DATABASE_URL` — Postgres connection (provided by Replit DB)
-- `SESSION_SECRET` — 32+ byte random hex for JWT signing. **Server fails to start if missing.** Generate with `openssl rand -hex 32`.
+- `CLERK_SECRET_KEY`, `CLERK_PUBLISHABLE_KEY`, `VITE_CLERK_PUBLISHABLE_KEY` — auto-provisioned by `setupClerkWhitelabelAuth()`. Manage users / providers / branding from the Auth pane in the workspace toolbar (no external Clerk dashboard).
 - `ANTHROPIC_API_KEY` — required for plan/generate/review endpoints. Course CRUD works without it.
 
 ### Database setup
@@ -73,7 +73,7 @@ Block components live in `artifacts/course-builder/src/components/blocks/`:
 
 `Preview.tsx` features: public learner view, sticky header with progress bar, responsive collapsible sidebar, prev/next page navigation, "Course Complete" state on last page. All `any` types replaced with typed interfaces.
 
-**Auth fix**: Login/Signup now use `window.location.href` for redirect after successful auth to ensure the JWT cookie is read before React mounts, avoiding a race condition where `AuthGuard` saw `user=null` and redirected to `/auth/login`.
+**Auth (Task #12 — Clerk hosted)**: `/auth/login` and `/auth/signup` host Clerk's `<SignIn>` / `<SignUp>` widgets (Google + email/password). `requireAuth` in `artifacts/api-server/src/lib/auth.ts` calls `getAuth(req)`, then maps the Clerk user → internal `users.id` UUID by `users.external_auth_id` (fast path) or by email backfill on first sign-in (claims any pre-existing email/password row). `users.password_hash` is now nullable (legacy rows keep their hashes; Clerk-only users have NULL). The Clerk Frontend API proxy is mounted at `/api/__clerk` **before** body parsers via `artifacts/api-server/src/middlewares/clerkProxyMiddleware.ts` (production-only). Browser sends Clerk session cookies automatically — no Authorization header needed.
 
 ### Authorization model
 
