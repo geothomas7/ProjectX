@@ -62,6 +62,19 @@ pnpm --filter @workspace/api-client-react run build
 ```
 The generated `useXxx` hooks have overly-strict `queryKey` requirements; pass extra options as `{ query: { ... } as never }` to satisfy TS.
 
+### Block Editor (Task #3 — complete)
+
+Block components live in `artifacts/course-builder/src/components/blocks/`:
+- `types.ts` — typed interfaces + safe converters for all 8 block types (text, callout, quiz, scenario, accordion, image, video, divider). `getOptionText()` handles both `string` and structured `{ text, feedback, correct }` option formats from Claude.
+- `EditorBlock.tsx` — per-type inline editors: TextEditor (auto-save on blur), CalloutEditor, QuizEditor, ScenarioEditor, AccordionEditor, ImageEditor, VideoPlaceholder. Exports `DEFAULT_BLOCK_CONTENT` for new block creation.
+- `PreviewBlock.tsx` — read-only renders of all 8 types; QuizPreview and ScenarioPreview are fully interactive (select option → show per-option feedback).
+
+`Editor.tsx` features: three-panel layout (sidebar / canvas / AI placeholder), expandable module tree in sidebar, "+ Add Module" and "+ Add Page" buttons, auto-save indicator (Saving…/All changes saved), collapsible "Add block" row between every block pair, proper inline editing for all block types.
+
+`Preview.tsx` features: public learner view, sticky header with progress bar, responsive collapsible sidebar, prev/next page navigation, "Course Complete" state on last page. All `any` types replaced with typed interfaces.
+
+**Auth fix**: Login/Signup now use `window.location.href` for redirect after successful auth to ensure the JWT cookie is read before React mounts, avoiding a race condition where `AuthGuard` saw `user=null` and redirected to `/auth/login`.
+
 ### Authorization model
 
 Every course-scoped route verifies the chain `course.userId === req.userId` before any read/write on nested resources (modules, pages, blocks). Pages and blocks routes verify the full parent chain to prevent IDOR.

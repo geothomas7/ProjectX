@@ -1,0 +1,370 @@
+import { useState, useCallback, useRef } from "react";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Textarea } from "@/components/ui/textarea";
+import { Separator } from "@/components/ui/separator";
+import { ArrowUp, ArrowDown, Trash2, GripVertical, CheckSquare, PlayCircle, ChevronDown, ChevronUp, Video } from "lucide-react";
+import type { Block, BlockType } from "@workspace/api-client-react";
+import {
+  asText, asCallout, asQuiz, asScenario, asAccordion, asImage, asVideo, getOptionText,
+  type CalloutContent,
+} from "./types";
+
+type SaveStatus = "saved" | "saving" | "unsaved";
+
+interface EditorBlockProps {
+  block: Block;
+  index: number;
+  total: number;
+  onUpdate: (blockId: string, content: Record<string, unknown>) => void;
+  onDelete: (blockId: string) => void;
+  onMove: (blockId: string, direction: "up" | "down") => void;
+  saveStatus?: SaveStatus;
+}
+
+const CALLOUT_VARIANTS: CalloutContent["variant"][] = ["info", "warning", "tip", "important"];
+const CALLOUT_COLORS: Record<CalloutContent["variant"], string> = {
+  info: "bg-blue-50 border-blue-400",
+  warning: "bg-amber-50 border-amber-400",
+  tip: "bg-green-50 border-green-400",
+  important: "bg-red-50 border-red-400",
+};
+
+function TextEditor({ block, onUpdate }: { block: Block; onUpdate: EditorBlockProps["onUpdate"] }) {
+  const c = asText(block.content);
+  const [local, setLocal] = useState(c.html);
+  const isDirty = useRef(false);
+
+  const handleChange = (e: React.ChangeEvent<HTMLTextAreaElement>) => {
+    setLocal(e.target.value);
+    isDirty.current = true;
+  };
+
+  const handleBlur = useCallback(() => {
+    if (isDirty.current) {
+      onUpdate(block.id, { html: local.startsWith("<") ? local : `<p>${local}</p>` });
+      isDirty.current = false;
+    }
+  }, [block.id, local, onUpdate]);
+
+  const displayValue = local.replace(/<[^>]*>?/gm, "");
+
+  return (
+    <Textarea
+      className="w-full min-h-[120px] border-none shadow-none resize-none focus-visible:ring-0 p-0 text-base leading-relaxed"
+      value={displayValue}
+      onChange={handleChange}
+      onBlur={handleBlur}
+      placeholder="Write your content here..."
+    />
+  );
+}
+
+function CalloutEditor({ block, onUpdate }: { block: Block; onUpdate: EditorBlockProps["onUpdate"] }) {
+  const c = asCallout(block.content);
+  const borderClass = CALLOUT_COLORS[c.variant];
+
+  const save = (patch: Partial<typeof c>) =>
+    onUpdate(block.id, { ...block.content as object, ...patch });
+
+  return (
+    <div className={`p-4 rounded-lg border-l-4 ${borderClass} space-y-2`}>
+      <div className="flex gap-2 mb-2">
+        {CALLOUT_VARIANTS.map(v => (
+          <button
+            key={v}
+            className={`text-xs px-2 py-0.5 rounded capitalize border ${c.variant === v ? "bg-white border-current font-bold" : "opacity-50 border-transparent"}`}
+            onClick={() => save({ variant: v })}
+          >
+            {v}
+          </button>
+        ))}
+      </div>
+      <Input
+        className="font-bold border-none shadow-none bg-transparent px-0 focus-visible:ring-0 h-7"
+        value={c.title}
+        onChange={(e) => save({ title: e.target.value })}
+        placeholder="Callout title..."
+      />
+      <Textarea
+        className="border-none shadow-none bg-transparent px-0 resize-none focus-visible:ring-0 min-h-[60px] text-sm"
+        value={c.body}
+        onChange={(e) => save({ body: e.target.value })}
+        placeholder="Callout body..."
+      />
+    </div>
+  );
+}
+
+function QuizEditor({ block, onUpdate }: { block: Block; onUpdate: EditorBlockProps["onUpdate"] }) {
+  const c = asQuiz(block.content);
+
+  const save = (patch: Partial<typeof c>) =>
+    onUpdate(block.id, { ...block.content as object, ...patch });
+
+  return (
+    <div className="border rounded-xl p-4 bg-muted/10">
+      <div className="flex items-center gap-2 text-sm font-bold text-muted-foreground mb-3">
+        <CheckSquare className="w-4 h-4" /> Quiz
+      </div>
+      <Input
+        className="font-semibold mb-3"
+        value={c.question}
+        onChange={(e) => save({ question: e.target.value })}
+        placeholder="Quiz question..."
+      />
+      <div className="space-y-2">
+        {c.options.map((opt, i) => {
+          const text = getOptionText(opt);
+          const isCorrect = c.correctAnswerIndex === i;
+          return (
+            <div key={i} className={`flex items-center gap-2 p-2 rounded-lg border ${isCorrect ? "border-green-400 bg-green-50" : "border-border"}`}>
+              <button
+                className={`w-4 h-4 rounded-full border-2 shrink-0 transition-colors ${isCorrect ? "border-green-500 bg-green-500" : "border-muted-foreground"}`}
+                onClick={() => save({ correctAnswerIndex: i })}
+                title="Mark as correct"
+              />
+              <Input
+                className="flex-1 h-7 border-none shadow-none bg-transparent px-0 focus-visible:ring-0 text-sm"
+                value={text}
+                onChange={(e) => {
+                  const newOptions = c.options.map((o, j) => j === i ? e.target.value : getOptionText(o));
+                  save({ options: newOptions });
+                }}
+                placeholder={`Option ${i + 1}`}
+              />
+            </div>
+          );
+        })}
+      </div>
+      {(c.explanation || c.feedback) && (
+        <p className="text-xs text-muted-foreground mt-3 italic">{c.explanation ?? c.feedback}</p>
+      )}
+    </div>
+  );
+}
+
+function ScenarioEditor({ block, onUpdate }: { block: Block; onUpdate: EditorBlockProps["onUpdate"] }) {
+  const c = asScenario(block.content);
+  const scenarioText = c.situation ?? c.scenario ?? "";
+
+  const save = (patch: Partial<typeof c>) =>
+    onUpdate(block.id, { ...block.content as object, ...patch });
+
+  return (
+    <div className="border-2 border-primary/20 rounded-xl p-4 bg-surface">
+      <div className="flex items-center gap-2 text-sm font-bold text-primary mb-3">
+        <PlayCircle className="w-4 h-4" /> Scenario
+      </div>
+      <Textarea
+        className="text-sm mb-3 bg-card"
+        value={scenarioText}
+        onChange={(e) => save({ situation: e.target.value, scenario: e.target.value })}
+        placeholder="Describe the situation..."
+        rows={3}
+      />
+      <Input
+        className="font-semibold mb-3"
+        value={c.question}
+        onChange={(e) => save({ question: e.target.value })}
+        placeholder="What should the learner decide?"
+      />
+      <div className="space-y-2">
+        {c.options.map((opt, i) => {
+          const text = getOptionText(opt);
+          return (
+            <div key={i} className="flex items-center gap-2 border rounded-lg p-2">
+              <span className="w-5 h-5 text-xs font-bold text-muted-foreground flex items-center justify-center">{String.fromCharCode(65 + i)}</span>
+              <Input
+                className="flex-1 h-7 border-none shadow-none bg-transparent px-0 focus-visible:ring-0 text-sm"
+                value={text}
+                onChange={(e) => {
+                  const newOptions = c.options.map((o, j) => j === i ? e.target.value : getOptionText(o));
+                  save({ options: newOptions });
+                }}
+                placeholder={`Option ${String.fromCharCode(65 + i)}`}
+              />
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+function AccordionEditor({ block, onUpdate }: { block: Block; onUpdate: EditorBlockProps["onUpdate"] }) {
+  const c = asAccordion(block.content);
+  const [expanded, setExpanded] = useState<Set<number>>(new Set([0]));
+
+  const save = (items: typeof c.items) => onUpdate(block.id, { items });
+
+  const toggle = (i: number) => setExpanded(prev => {
+    const next = new Set(prev);
+    if (next.has(i)) next.delete(i); else next.add(i);
+    return next;
+  });
+
+  return (
+    <div className="border rounded-xl bg-card overflow-hidden">
+      <div className="text-xs font-bold text-muted-foreground px-4 py-2 border-b bg-muted/30">Accordion</div>
+      {c.items.map((item, i) => (
+        <div key={i} className="border-b last:border-b-0">
+          <div
+            className="flex items-center gap-2 px-4 py-3 cursor-pointer hover:bg-muted/20"
+            onClick={() => toggle(i)}
+          >
+            <Input
+              className="flex-1 font-semibold border-none shadow-none px-0 focus-visible:ring-0 h-7 bg-transparent text-sm"
+              value={item.title}
+              onChange={(e) => {
+                const items = c.items.map((it, j) => j === i ? { ...it, title: e.target.value } : it);
+                save(items);
+              }}
+              onClick={(e) => e.stopPropagation()}
+              placeholder="Item title..."
+            />
+            {expanded.has(i) ? <ChevronUp className="w-4 h-4 text-muted-foreground" /> : <ChevronDown className="w-4 h-4 text-muted-foreground" />}
+          </div>
+          {expanded.has(i) && (
+            <div className="px-4 pb-3">
+              <Textarea
+                className="text-sm border-border bg-transparent resize-none"
+                value={item.body}
+                onChange={(e) => {
+                  const items = c.items.map((it, j) => j === i ? { ...it, body: e.target.value } : it);
+                  save(items);
+                }}
+                placeholder="Item body..."
+                rows={3}
+              />
+            </div>
+          )}
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function ImageEditor({ block, onUpdate }: { block: Block; onUpdate: EditorBlockProps["onUpdate"] }) {
+  const c = asImage(block.content);
+  const save = (patch: Partial<typeof c>) => onUpdate(block.id, { ...block.content as object, ...patch });
+
+  return (
+    <div className="space-y-2">
+      {c.src ? (
+        <img src={c.src} alt={c.alt} className="rounded-lg w-full max-h-[360px] object-cover border" />
+      ) : (
+        <div className="h-40 rounded-lg border-2 border-dashed flex items-center justify-center text-muted-foreground text-sm">
+          Image placeholder — URL editing not available in MVP
+        </div>
+      )}
+      <Input
+        placeholder="Alt text (for accessibility)"
+        value={c.alt}
+        onChange={(e) => save({ alt: e.target.value })}
+        className="text-sm"
+      />
+      <Input
+        placeholder="Caption (optional)"
+        value={c.caption ?? ""}
+        onChange={(e) => save({ caption: e.target.value })}
+        className="text-sm text-center text-muted-foreground border-none shadow-none"
+      />
+    </div>
+  );
+}
+
+function VideoPlaceholder({ block }: { block: Block }) {
+  const c = asVideo(block.content);
+  return (
+    <div className="border-2 border-dashed rounded-xl p-6 text-center text-muted-foreground">
+      <Video className="w-8 h-8 mx-auto mb-2 opacity-40" />
+      <p className="text-sm font-medium">Video Block</p>
+      {c.url && <p className="text-xs mt-1 opacity-60 truncate">{c.url}</p>}
+      <p className="text-xs mt-2 opacity-50">Video editing not available in MVP</p>
+    </div>
+  );
+}
+
+export function EditorBlock({ block, index, total, onUpdate, onDelete, onMove }: EditorBlockProps) {
+  return (
+    <div className="group relative border border-transparent hover:border-border/60 rounded-xl -mx-2 px-2 py-3 transition-colors">
+      {/* Hover Toolbar */}
+      <div className="absolute -right-2 top-3 opacity-0 group-hover:opacity-100 transition-opacity flex flex-col gap-0.5 bg-card shadow-md border rounded-lg p-1 z-10">
+        <Button
+          variant="ghost"
+          size="icon"
+          className="w-7 h-7 rounded-md"
+          onClick={() => onMove(block.id, "up")}
+          disabled={index === 0}
+          title="Move up"
+        >
+          <ArrowUp className="w-3.5 h-3.5" />
+        </Button>
+        <Button
+          variant="ghost"
+          size="icon"
+          className="w-7 h-7 rounded-md"
+          onClick={() => onMove(block.id, "down")}
+          disabled={index === total - 1}
+          title="Move down"
+        >
+          <ArrowDown className="w-3.5 h-3.5" />
+        </Button>
+        <Separator className="my-0.5" />
+        <Button
+          variant="ghost"
+          size="icon"
+          className="w-7 h-7 rounded-md text-destructive hover:text-destructive hover:bg-destructive/10"
+          onClick={() => onDelete(block.id)}
+          title="Delete block"
+        >
+          <Trash2 className="w-3.5 h-3.5" />
+        </Button>
+      </div>
+
+      {/* Drag handle (visual only) */}
+      <div className="absolute -left-4 top-1/2 -translate-y-1/2 opacity-0 group-hover:opacity-30 cursor-grab">
+        <GripVertical className="w-4 h-4 text-muted-foreground" />
+      </div>
+
+      {/* Block content */}
+      {block.type === "text" && <TextEditor block={block} onUpdate={onUpdate} />}
+      {block.type === "callout" && <CalloutEditor block={block} onUpdate={onUpdate} />}
+      {block.type === "quiz" && <QuizEditor block={block} onUpdate={onUpdate} />}
+      {block.type === "scenario" && <ScenarioEditor block={block} onUpdate={onUpdate} />}
+      {block.type === "accordion" && <AccordionEditor block={block} onUpdate={onUpdate} />}
+      {block.type === "image" && <ImageEditor block={block} onUpdate={onUpdate} />}
+      {block.type === "video" && <VideoPlaceholder block={block} />}
+      {block.type === "divider" && <Separator className="my-4" />}
+    </div>
+  );
+}
+
+export const DEFAULT_BLOCK_CONTENT: Record<BlockType, Record<string, unknown>> = {
+  text: { html: "<p>New text block...</p>" },
+  callout: { variant: "info", title: "Note", body: "Important information here." },
+  quiz: {
+    question: "What is the key takeaway from this section?",
+    type: "multiple_choice",
+    options: ["Option A", "Option B", "Option C", "Option D"],
+    correctAnswerIndex: 0,
+    explanation: "Explanation of the correct answer.",
+  },
+  scenario: {
+    situation: "Describe the scenario situation here...",
+    scenario: "Describe the scenario situation here...",
+    question: "What should you do?",
+    options: ["Option A", "Option B", "Option C"],
+    feedback: "Feedback shown after the learner decides.",
+  },
+  accordion: {
+    items: [
+      { title: "Item 1", body: "Content for item 1." },
+      { title: "Item 2", body: "Content for item 2." },
+    ],
+  },
+  image: { src: "", alt: "", caption: "" },
+  video: { url: "" },
+  divider: {},
+};

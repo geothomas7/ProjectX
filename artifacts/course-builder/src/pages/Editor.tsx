@@ -1,14 +1,80 @@
-import { useState, useRef, useEffect } from "react";
+import { useState, useRef, useEffect, useCallback } from "react";
 import { useLocation, useParams } from "wouter";
-import { useGetCourse, useUpdateCourse, useListBlocks, useUpdateBlock, useCreateBlock, useDeleteBlock, useMoveBlock, getGetCourseQueryKey, getListBlocksQueryKey } from "@workspace/api-client-react";
+import {
+  useGetCourse, useUpdateCourse, useListBlocks, useUpdateBlock,
+  useCreateBlock, useDeleteBlock, useMoveBlock,
+  useCreateModule, useCreatePage,
+  getGetCourseQueryKey, getListBlocksQueryKey,
+} from "@workspace/api-client-react";
+import type { Block, BlockType, ModuleWithPages } from "@workspace/api-client-react";
 import { useQueryClient } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Separator } from "@/components/ui/separator";
-import { ArrowLeft, Play, ArrowUp, ArrowDown, Trash2, Plus, Layout, Type, Image as ImageIcon, CheckSquare, MessageSquare, ListCollapse, Minus, Video } from "lucide-react";
-import type { Block, BlockType } from "@workspace/api-client-react";
-import { Textarea } from "@/components/ui/textarea";
+import {
+  ArrowLeft, Play, Layout, Type, MessageSquare, Image as ImageIcon,
+  CheckSquare, Minus, ListCollapse, Plus, Video, Check, Loader2, ChevronDown, ChevronRight,
+} from "lucide-react";
+import { EditorBlock, DEFAULT_BLOCK_CONTENT } from "@/components/blocks/EditorBlock";
+
+type SaveStatus = "saved" | "saving" | "idle";
+
+const BLOCK_TYPES: { type: BlockType; icon: React.ReactNode; label: string }[] = [
+  { type: "text", icon: <Type className="w-4 h-4" />, label: "Text" },
+  { type: "callout", icon: <MessageSquare className="w-4 h-4" />, label: "Callout" },
+  { type: "quiz", icon: <CheckSquare className="w-4 h-4" />, label: "Quiz" },
+  { type: "image", icon: <ImageIcon className="w-4 h-4" />, label: "Image" },
+  { type: "accordion", icon: <ListCollapse className="w-4 h-4" />, label: "Accordion" },
+  { type: "divider", icon: <Minus className="w-4 h-4" />, label: "Divider" },
+  { type: "video", icon: <Video className="w-4 h-4" />, label: "Video" },
+];
+
+function SaveIndicator({ status }: { status: SaveStatus }) {
+  if (status === "idle") return null;
+  return (
+    <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
+      {status === "saving"
+        ? <><Loader2 className="w-3.5 h-3.5 animate-spin" /> Saving...</>
+        : <><Check className="w-3.5 h-3.5 text-success" /> All changes saved</>
+      }
+    </div>
+  );
+}
+
+function AddBlockRow({ onAdd }: { onAdd: (type: BlockType) => void }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <div className="relative py-3 group">
+      <div className="absolute inset-0 flex items-center" aria-hidden="true">
+        <div className="w-full border-t border-dashed border-border group-hover:border-primary/40 transition-colors" />
+      </div>
+      <div className="relative flex justify-center">
+        <button
+          className="inline-flex items-center gap-1 px-3 py-1 rounded-full bg-card border text-xs text-muted-foreground hover:text-foreground hover:border-primary/40 shadow-sm opacity-0 group-hover:opacity-100 transition-opacity"
+          onClick={() => setOpen(o => !o)}
+        >
+          <Plus className="w-3 h-3" /> Add block
+        </button>
+      </div>
+      {open && (
+        <div className="relative z-10 mt-2 flex flex-wrap gap-2 justify-center">
+          {BLOCK_TYPES.map(bt => (
+            <Button
+              key={bt.type}
+              variant="outline"
+              size="sm"
+              className="h-8 gap-1.5 text-xs"
+              onClick={() => { onAdd(bt.type); setOpen(false); }}
+            >
+              {bt.icon} {bt.label}
+            </Button>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
 
 export default function Editor() {
   const params = useParams();
@@ -18,24 +84,28 @@ export default function Editor() {
 
   const { data: course, isLoading: isCourseLoading } = useGetCourse(id);
   const updateCourse = useUpdateCourse();
+  const createModule = useCreateModule();
+  const createPage = useCreatePage();
 
   const [selectedPageId, setSelectedPageId] = useState<string | null>(null);
   const [courseTitle, setCourseTitle] = useState("");
+  const [saveStatus, setSaveStatus] = useState<SaveStatus>("idle");
+  const [expandedModules, setExpandedModules] = useState<Set<string>>(new Set());
   const titleInitRef = useRef<string | null>(null);
+  const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
     if (course && titleInitRef.current !== course.id) {
       setCourseTitle(course.title);
       titleInitRef.current = course.id;
-      
-      // Auto-select first page if none selected
       if (!selectedPageId && course.modules?.[0]?.pages?.[0]) {
         setSelectedPageId(course.modules[0].pages[0].id);
       }
+      setExpandedModules(new Set((course.modules ?? []).map(m => m.id)));
     }
   }, [course, selectedPageId]);
 
-  const { data: blocks = [], isLoading: isBlocksLoading } = useListBlocks(selectedPageId || "", {
+  const { data: blocks = [], isLoading: isBlocksLoading } = useListBlocks(selectedPageId ?? "", {
     query: { enabled: !!selectedPageId } as never,
   });
 
@@ -44,220 +114,244 @@ export default function Editor() {
   const deleteBlock = useDeleteBlock();
   const moveBlock = useMoveBlock();
 
+  const invalidateBlocks = useCallback(() => {
+    if (selectedPageId) {
+      queryClient.invalidateQueries({ queryKey: getListBlocksQueryKey(selectedPageId) });
+    }
+  }, [queryClient, selectedPageId]);
+
   const handleTitleBlur = () => {
     if (courseTitle !== course?.title) {
       updateCourse.mutate({ id, data: { title: courseTitle } });
     }
   };
 
-  const handleAddBlock = (type: BlockType, index: number) => {
-    if (!selectedPageId) return;
-    
-    let content: any = {};
-    if (type === "text") content = { html: "<p>New text block...</p>" };
-    if (type === "callout") content = { variant: "info", title: "Note", body: "Important information here." };
-    if (type === "quiz") content = { question: "What is...?", options: ["A", "B", "C"], correctAnswerIndex: 0, feedback: "A is correct." };
-    if (type === "scenario") content = { scenario: "Situation...", question: "What do you do?", options: ["A", "B"], feedback: "A is right." };
-    if (type === "accordion") content = { items: [{ title: "Item 1", body: "Content 1" }] };
-    if (type === "image") content = { src: "https://images.unsplash.com/photo-1517842645767-c639042777db?w=800", alt: "Image", caption: "" };
-    if (type === "video") content = { url: "https://www.youtube.com/embed/dQw4w9WgXcQ" };
-
-    createBlock.mutate(
-      { pageId: selectedPageId, data: { type, content, sortOrder: index } },
-      {
-        onSuccess: () => {
-          queryClient.invalidateQueries({ queryKey: getListBlocksQueryKey(selectedPageId) });
-        }
-      }
-    );
+  const showSaved = () => {
+    setSaveStatus("saved");
+    if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
+    saveTimerRef.current = setTimeout(() => setSaveStatus("idle"), 2500);
   };
 
-  const handleUpdateBlockContent = (blockId: string, content: any) => {
+  const handleUpdateBlock = useCallback((blockId: string, content: Record<string, unknown>) => {
+    setSaveStatus("saving");
     updateBlock.mutate(
       { blockId, data: { content } },
-      {
-        onSuccess: () => {
-          queryClient.invalidateQueries({ queryKey: getListBlocksQueryKey(selectedPageId!) });
-        }
-      }
+      { onSuccess: () => { invalidateBlocks(); showSaved(); } }
     );
+  }, [updateBlock, invalidateBlocks]);
+
+  const handleDeleteBlock = useCallback((blockId: string) => {
+    deleteBlock.mutate({ blockId }, { onSuccess: invalidateBlocks });
+  }, [deleteBlock, invalidateBlocks]);
+
+  const handleMoveBlock = useCallback((blockId: string, direction: "up" | "down") => {
+    moveBlock.mutate({ blockId, data: { direction } }, { onSuccess: invalidateBlocks });
+  }, [moveBlock, invalidateBlocks]);
+
+  const handleAddBlock = useCallback((type: BlockType, sortOrder: number) => {
+    if (!selectedPageId) return;
+    const content = DEFAULT_BLOCK_CONTENT[type] ?? {};
+    createBlock.mutate(
+      { pageId: selectedPageId, data: { type, content, sortOrder } },
+      { onSuccess: invalidateBlocks }
+    );
+  }, [createBlock, selectedPageId, invalidateBlocks]);
+
+  const handleAddModule = async () => {
+    const created = await createModule.mutateAsync({
+      courseId: id,
+      data: { title: "New Module", sortOrder: (course?.modules?.length ?? 0) },
+    });
+    await createPage.mutateAsync({
+      courseId: id,
+      moduleId: created.id,
+      data: { title: "Introduction", sortOrder: 0 },
+    });
+    queryClient.invalidateQueries({ queryKey: getGetCourseQueryKey(id) });
+    setExpandedModules(prev => new Set([...prev, created.id]));
   };
 
-  const handleDeleteBlock = (blockId: string) => {
-    deleteBlock.mutate(
-      { blockId },
-      {
-        onSuccess: () => {
-          queryClient.invalidateQueries({ queryKey: getListBlocksQueryKey(selectedPageId!) });
-        }
-      }
-    );
+  const handleAddPage = async (moduleId: string, modulePageCount: number) => {
+    const created = await createPage.mutateAsync({
+      courseId: id,
+      moduleId,
+      data: { title: "New Page", sortOrder: modulePageCount },
+    });
+    queryClient.invalidateQueries({ queryKey: getGetCourseQueryKey(id) });
+    setSelectedPageId(created.id);
   };
 
-  const handleMoveBlock = (blockId: string, direction: "up" | "down") => {
-    moveBlock.mutate(
-      { blockId, data: { direction } },
-      {
-        onSuccess: () => {
-          queryClient.invalidateQueries({ queryKey: getListBlocksQueryKey(selectedPageId!) });
-        }
-      }
-    );
-  };
+  const toggleModule = (modId: string) => setExpandedModules(prev => {
+    const next = new Set(prev);
+    if (next.has(modId)) next.delete(modId); else next.add(modId);
+    return next;
+  });
 
-  if (isCourseLoading) return <div className="p-8">Loading...</div>;
+  if (isCourseLoading) {
+    return (
+      <div className="h-screen flex items-center justify-center">
+        <Loader2 className="w-8 h-8 animate-spin text-primary" />
+      </div>
+    );
+  }
 
   return (
     <div className="h-screen flex flex-col bg-surface overflow-hidden">
       {/* Top Bar */}
       <header className="h-14 bg-card border-b flex items-center justify-between px-4 shrink-0">
-        <div className="flex items-center gap-4">
-          <Button variant="ghost" size="icon" onClick={() => setLocation('/dashboard')}>
+        <div className="flex items-center gap-3">
+          <Button variant="ghost" size="icon" onClick={() => setLocation("/dashboard")} title="Back to dashboard">
             <ArrowLeft className="w-5 h-5" />
           </Button>
-          <Input 
+          <Input
             value={courseTitle}
             onChange={e => setCourseTitle(e.target.value)}
             onBlur={handleTitleBlur}
-            className="w-64 font-bold border-transparent hover:border-border focus:border-primary bg-transparent"
+            className="w-60 font-bold border-transparent hover:border-border focus:border-primary bg-transparent"
           />
         </div>
-        <div className="flex items-center gap-2">
-          <Button variant="outline" className="gap-2" onClick={() => window.open(`/preview/${id}`, '_blank')}>
+        <div className="flex items-center gap-3">
+          <SaveIndicator status={saveStatus} />
+          <Button
+            variant="outline"
+            size="sm"
+            className="gap-1.5"
+            onClick={() => window.open(`/preview/${id}`, "_blank")}
+          >
             <Play className="w-4 h-4" /> Preview
           </Button>
-          <Button className="bg-primary gap-2" onClick={() => setLocation(`/course/${id}/publish`)}>
+          <Button
+            size="sm"
+            className="bg-primary gap-1.5"
+            onClick={() => setLocation(`/course/${id}/publish`)}
+          >
             Review & Publish
           </Button>
         </div>
       </header>
 
       <div className="flex flex-1 overflow-hidden">
-        {/* Left Sidebar */}
-        <div className="w-64 bg-card border-r shrink-0 flex flex-col">
-          <div className="p-4 border-b font-semibold text-sm flex items-center gap-2 text-muted-foreground">
-            <Layout className="w-4 h-4" /> Curriculum
+        {/* Left Sidebar — Module/Page Navigation */}
+        <div className="w-64 bg-card border-r shrink-0 flex flex-col overflow-hidden">
+          <div className="px-4 py-3 border-b flex items-center gap-2 text-xs font-semibold text-muted-foreground uppercase tracking-wide shrink-0">
+            <Layout className="w-3.5 h-3.5" /> Curriculum
           </div>
           <ScrollArea className="flex-1">
-            <div className="p-3 space-y-4">
-              {course?.modules?.map((mod: any, mIdx: number) => (
-                <div key={mod.id}>
-                  <div className="font-semibold text-sm mb-1 px-2">Module {mIdx + 1}: {mod.title}</div>
-                  <div className="space-y-1 pl-2 border-l ml-2 border-muted">
-                    {mod.pages?.map((page: any) => (
-                      <button
-                        key={page.id}
-                        className={`w-full text-left px-3 py-1.5 text-sm rounded-md transition-colors ${selectedPageId === page.id ? 'bg-primary/10 text-primary font-medium' : 'text-muted-foreground hover:bg-muted'}`}
-                        onClick={() => setSelectedPageId(page.id)}
-                      >
-                        {page.title}
-                      </button>
-                    ))}
+            <div className="p-3 space-y-3">
+              {(course?.modules ?? []).map((mod: ModuleWithPages, mIdx: number) => {
+                const isExpanded = expandedModules.has(mod.id);
+                return (
+                  <div key={mod.id}>
+                    <div
+                      className="flex items-center gap-1 w-full px-2 py-1.5 rounded-md hover:bg-muted/40 cursor-pointer group"
+                      onClick={() => toggleModule(mod.id)}
+                    >
+                      {isExpanded
+                        ? <ChevronDown className="w-3.5 h-3.5 text-muted-foreground shrink-0" />
+                        : <ChevronRight className="w-3.5 h-3.5 text-muted-foreground shrink-0" />
+                      }
+                      <span className="font-semibold text-xs flex-1 truncate">
+                        M{mIdx + 1}: {mod.title}
+                      </span>
+                    </div>
+                    {isExpanded && (
+                      <div className="pl-5 pr-2 space-y-0.5 mt-0.5">
+                        {(mod.pages ?? []).map(page => (
+                          <button
+                            key={page.id}
+                            className={`w-full text-left px-3 py-1.5 text-xs rounded-md transition-colors truncate ${
+                              selectedPageId === page.id
+                                ? "bg-primary/10 text-primary font-semibold"
+                                : "text-muted-foreground hover:bg-muted"
+                            }`}
+                            onClick={() => setSelectedPageId(page.id)}
+                          >
+                            {page.title}
+                          </button>
+                        ))}
+                        <button
+                          className="w-full text-left px-3 py-1 text-xs text-muted-foreground hover:text-primary flex items-center gap-1 opacity-0 hover:opacity-100 group-hover:opacity-60 transition-opacity focus:opacity-100"
+                          onClick={(e) => { e.stopPropagation(); handleAddPage(mod.id, mod.pages?.length ?? 0); }}
+                        >
+                          <Plus className="w-3 h-3" /> Add page
+                        </button>
+                      </div>
+                    )}
                   </div>
-                </div>
-              ))}
+                );
+              })}
             </div>
           </ScrollArea>
+          <div className="p-3 border-t shrink-0">
+            <Button
+              variant="outline"
+              size="sm"
+              className="w-full h-8 text-xs gap-1.5"
+              onClick={handleAddModule}
+              disabled={createModule.isPending}
+            >
+              <Plus className="w-3.5 h-3.5" /> Add Module
+            </Button>
+          </div>
         </div>
 
         {/* Center Canvas */}
-        <div className="flex-1 flex justify-center bg-surface overflow-y-auto p-8">
-          <div className="w-full max-w-3xl bg-card rounded-xl shadow-sm border min-h-[500px] flex flex-col">
-            {selectedPageId ? (
-              <div className="p-8 space-y-6">
-                {blocks.map((block: Block, index: number) => (
-                  <div key={block.id} className="group relative border border-transparent hover:border-border rounded-lg -mx-4 p-4 transition-colors">
-                    {/* Hover Toolbar */}
-                    <div className="absolute -right-4 top-4 opacity-0 group-hover:opacity-100 transition-opacity flex flex-col gap-1 bg-card shadow-sm border rounded-md p-1">
-                      <Button variant="ghost" size="icon" className="w-8 h-8 h-8 rounded-sm" onClick={() => handleMoveBlock(block.id, 'up')} disabled={index === 0}>
-                        <ArrowUp className="w-4 h-4" />
-                      </Button>
-                      <Button variant="ghost" size="icon" className="w-8 h-8 h-8 rounded-sm" onClick={() => handleMoveBlock(block.id, 'down')} disabled={index === blocks.length - 1}>
-                        <ArrowDown className="w-4 h-4" />
-                      </Button>
-                      <Separator />
-                      <Button variant="ghost" size="icon" className="w-8 h-8 h-8 rounded-sm text-destructive hover:text-destructive hover:bg-destructive/10" onClick={() => handleDeleteBlock(block.id)}>
-                        <Trash2 className="w-4 h-4" />
-                      </Button>
-                    </div>
-
-                    {/* Block Render */}
-                    <div className="w-full">
-                      {block.type === 'text' && (
-                        <Textarea 
-                          className="w-full min-h-[100px] border-none shadow-none resize-none focus-visible:ring-0 p-0 text-base"
-                          value={(block.content as any).html.replace(/<[^>]*>?/gm, '')}
-                          onChange={(e) => handleUpdateBlockContent(block.id, { html: `<p>${e.target.value}</p>` })}
-                        />
-                      )}
-                      
-                      {block.type === 'callout' && (
-                        <div className={`p-4 rounded-lg border-l-4 ${(block.content as any).variant === 'info' ? 'bg-blue-50 border-blue-500' : 'bg-muted border-primary'}`}>
-                          <Input 
-                            className="font-bold border-none shadow-none bg-transparent px-0 focus-visible:ring-0 h-6" 
-                            value={(block.content as any).title}
-                            onChange={(e) => handleUpdateBlockContent(block.id, { ...block.content, title: e.target.value })}
-                          />
-                          <Textarea 
-                            className="border-none shadow-none bg-transparent px-0 resize-none focus-visible:ring-0 min-h-[60px]" 
-                            value={(block.content as any).body}
-                            onChange={(e) => handleUpdateBlockContent(block.id, { ...block.content, body: e.target.value })}
-                          />
-                        </div>
-                      )}
-
-                      {block.type === 'image' && (
-                        <div className="space-y-2">
-                          <img src={(block.content as any).src} alt={(block.content as any).alt} className="rounded-lg w-full max-h-[400px] object-cover" />
-                          <Input 
-                            placeholder="Caption (optional)" 
-                            value={(block.content as any).caption}
-                            className="text-sm text-center text-muted-foreground border-none shadow-none"
-                            onChange={(e) => handleUpdateBlockContent(block.id, { ...block.content, caption: e.target.value })}
-                          />
-                        </div>
-                      )}
-
-                      {block.type === 'divider' && (
-                        <Separator className="my-8" />
-                      )}
-
-                      {/* Add other blocks later if needed, simple representation for now */}
-                      {(block.type === 'quiz' || block.type === 'scenario' || block.type === 'video' || block.type === 'accordion') && (
-                        <div className="p-4 border border-dashed rounded-lg bg-muted/30 text-center text-sm text-muted-foreground">
-                          [{block.type.toUpperCase()} BLOCK] Placeholder for editor view
-                        </div>
-                      )}
-                    </div>
-                  </div>
-                ))}
-
-                {/* Add Block Line */}
-                <div className="relative py-4 group">
-                  <div className="absolute inset-0 flex items-center">
-                    <div className="w-full border-t border-dashed border-border group-hover:border-primary/50 transition-colors"></div>
-                  </div>
-                  <div className="relative flex justify-center opacity-0 group-hover:opacity-100 transition-opacity">
-                    <div className="bg-card border shadow-sm rounded-full p-1 flex gap-1">
-                      <Button variant="ghost" size="sm" className="h-8 gap-1" onClick={() => handleAddBlock('text', blocks.length)}><Type className="w-4 h-4" /> Text</Button>
-                      <Button variant="ghost" size="sm" className="h-8 gap-1" onClick={() => handleAddBlock('callout', blocks.length)}><MessageSquare className="w-4 h-4" /> Callout</Button>
-                      <Button variant="ghost" size="sm" className="h-8 gap-1" onClick={() => handleAddBlock('image', blocks.length)}><ImageIcon className="w-4 h-4" /> Image</Button>
-                      <Button variant="ghost" size="sm" className="h-8 gap-1" onClick={() => handleAddBlock('quiz', blocks.length)}><CheckSquare className="w-4 h-4" /> Quiz</Button>
-                    </div>
-                  </div>
+        <div className="flex-1 overflow-y-auto bg-surface p-8 flex justify-center">
+          {!selectedPageId ? (
+            <div className="flex items-center justify-center h-full text-muted-foreground">
+              Select a page from the sidebar to start editing
+            </div>
+          ) : (
+            <div className="w-full max-w-3xl bg-card rounded-xl shadow-sm border min-h-[600px] p-8">
+              {isBlocksLoading ? (
+                <div className="flex justify-center py-20">
+                  <Loader2 className="w-6 h-6 animate-spin text-primary" />
                 </div>
+              ) : (
+                <div>
+                  {blocks.length === 0 ? (
+                    <div className="text-center py-16 text-muted-foreground">
+                      <p className="mb-4">This page has no blocks yet.</p>
+                      <div className="flex gap-2 justify-center flex-wrap">
+                        {BLOCK_TYPES.slice(0, 4).map(bt => (
+                          <Button key={bt.type} variant="outline" size="sm" className="gap-1.5" onClick={() => handleAddBlock(bt.type, 0)}>
+                            {bt.icon} {bt.label}
+                          </Button>
+                        ))}
+                      </div>
+                    </div>
+                  ) : (
+                    <>
+                      {blocks.map((block: Block, index: number) => (
+                        <div key={block.id}>
+                          <EditorBlock
+                            block={block}
+                            index={index}
+                            total={blocks.length}
+                            onUpdate={handleUpdateBlock}
+                            onDelete={handleDeleteBlock}
+                            onMove={handleMoveBlock}
+                          />
+                          <AddBlockRow onAdd={(type) => handleAddBlock(type, index + 1)} />
+                        </div>
+                      ))}
+                    </>
+                  )}
+                </div>
+              )}
+            </div>
+          )}
+        </div>
 
-                {blocks.length === 0 && (
-                  <div className="text-center py-20">
-                    <p className="text-muted-foreground mb-4">This page is empty.</p>
-                  </div>
-                )}
-              </div>
-            ) : (
-              <div className="flex-1 flex items-center justify-center text-muted-foreground">
-                Select a page from the sidebar to edit
-              </div>
-            )}
+        {/* Right placeholder panel */}
+        <div className="w-64 bg-card border-l shrink-0 hidden xl:flex flex-col">
+          <div className="px-4 py-3 border-b text-xs font-semibold text-muted-foreground uppercase tracking-wide">
+            AI Assistant
+          </div>
+          <div className="flex-1 flex items-center justify-center p-6 text-center">
+            <p className="text-xs text-muted-foreground leading-relaxed">
+              AI content refinement coming soon. Use the Review & Publish flow to run an AI quality check on your course.
+            </p>
           </div>
         </div>
       </div>
