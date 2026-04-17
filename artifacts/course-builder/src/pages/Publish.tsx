@@ -6,6 +6,7 @@ import { Input } from "@/components/ui/input";
 import { useToast } from "@/hooks/use-toast";
 import { ArrowLeft, Download, Link as LinkIcon, CheckCircle2 } from "lucide-react";
 import { useState } from "react";
+import { useDocumentTitle } from "@/hooks/use-document-title";
 
 export default function Publish() {
   const params = useParams();
@@ -13,6 +14,7 @@ export default function Publish() {
   const [, setLocation] = useLocation();
   const { toast } = useToast();
   const { data: course } = useGetCourse(id);
+  useDocumentTitle(course ? `${course.title} · Publish` : "Publish");
 
   const [copied, setCopied] = useState(false);
 
@@ -31,23 +33,23 @@ export default function Publish() {
 
   return (
     <div className="min-h-screen bg-surface flex flex-col">
-      <header className="h-14 bg-card border-b flex items-center px-4 shrink-0">
-        <Button variant="ghost" className="gap-2" onClick={() => setLocation(`/course/${id}/edit`)}>
-          <ArrowLeft className="w-4 h-4" /> Back to Editor
+      <header className="h-14 bg-card border-b flex items-center px-2 sm:px-4 shrink-0">
+        <Button variant="ghost" className="gap-2" onClick={() => setLocation(`/course/${id}/edit`)} aria-label="Back to editor">
+          <ArrowLeft className="w-4 h-4" aria-hidden="true" /> <span className="hidden sm:inline">Back to Editor</span><span className="sm:hidden">Back</span>
         </Button>
       </header>
 
-      <main className="flex-1 p-6 flex items-center justify-center">
+      <main id="main-content" className="flex-1 p-4 sm:p-6 flex items-center justify-center">
         <div className="w-full max-w-4xl">
-          <div className="text-center mb-10">
-            <div className="w-16 h-16 bg-success/10 text-success rounded-full flex items-center justify-center mx-auto mb-4">
+          <div className="text-center mb-8 sm:mb-10">
+            <div aria-hidden="true" className="w-16 h-16 bg-success/10 text-success rounded-full flex items-center justify-center mx-auto mb-4">
               <CheckCircle2 className="w-8 h-8" />
             </div>
-            <h1 className="text-3xl font-bold text-foreground">Course Ready!</h1>
-            <p className="text-muted-foreground mt-2 text-lg">Your course "{course?.title}" is ready to be shared with learners.</p>
+            <h1 className="text-2xl sm:text-3xl font-bold text-foreground">Course Ready!</h1>
+            <p className="text-muted-foreground mt-2 text-base sm:text-lg">Your course "{course?.title}" is ready to be shared with learners.</p>
           </div>
 
-          <div className="grid md:grid-cols-2 gap-6">
+          <div className="grid sm:grid-cols-2 gap-4 sm:gap-6">
             <Card className="border-2 hover:border-primary/50 transition-colors">
               <CardHeader>
                 <div className="w-10 h-10 bg-primary/10 text-primary rounded-lg flex items-center justify-center mb-2">
@@ -73,8 +75,9 @@ export default function Publish() {
               </CardHeader>
               <CardContent className="space-y-4">
                 <div className="flex gap-2">
-                  <Input readOnly value={previewUrl} className="bg-muted/50" />
-                  <Button variant={copied ? "secondary" : "default"} onClick={handleCopyLink} className="min-w-[100px]">
+                  <label htmlFor="preview-url" className="sr-only">Preview URL</label>
+                  <Input id="preview-url" readOnly value={previewUrl} className="bg-muted/50" />
+                  <Button variant={copied ? "secondary" : "default"} onClick={handleCopyLink} className="min-w-[100px]" aria-label="Copy preview link">
                     {copied ? "Copied!" : "Copy"}
                   </Button>
                 </div>

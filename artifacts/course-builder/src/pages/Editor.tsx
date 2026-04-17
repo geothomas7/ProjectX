@@ -14,9 +14,11 @@ import { ScrollArea } from "@/components/ui/scroll-area";
 import { Separator } from "@/components/ui/separator";
 import {
   ArrowLeft, Play, Layout, Type, MessageSquare, Image as ImageIcon,
-  CheckSquare, Minus, ListCollapse, Plus, Video, Check, Loader2, ChevronDown, ChevronRight, PlayCircle,
+  CheckSquare, Minus, ListCollapse, Plus, Video, Check, Loader2, ChevronDown, ChevronRight, PlayCircle, Menu,
 } from "lucide-react";
 import { EditorBlock, DEFAULT_BLOCK_CONTENT } from "@/components/blocks/EditorBlock";
+import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
+import { useDocumentTitle } from "@/hooks/use-document-title";
 
 type SaveStatus = "saved" | "saving" | "idle";
 
@@ -84,6 +86,7 @@ export default function Editor() {
   const queryClient = useQueryClient();
 
   const { data: course, isLoading: isCourseLoading } = useGetCourse(id);
+  useDocumentTitle(course ? `${course.title} · Editor` : "Editor");
   const updateCourse = useUpdateCourse();
   const createModule = useCreateModule();
   const createPage = useCreatePage();
@@ -92,6 +95,7 @@ export default function Editor() {
   const [courseTitle, setCourseTitle] = useState("");
   const [saveStatus, setSaveStatus] = useState<SaveStatus>("idle");
   const [expandedModules, setExpandedModules] = useState<Set<string>>(new Set());
+  const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const titleInitRef = useRef<string | null>(null);
   const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -190,123 +194,155 @@ export default function Editor() {
 
   if (isCourseLoading) {
     return (
-      <div className="h-screen flex items-center justify-center">
-        <Loader2 className="w-8 h-8 animate-spin text-primary" />
-      </div>
+      <main id="main-content" role="status" className="h-screen flex items-center justify-center">
+        <Loader2 className="w-8 h-8 animate-spin text-primary" aria-hidden="true" />
+        <span className="sr-only">Loading editor…</span>
+      </main>
     );
   }
+
+  const sidebarContent = (
+    <>
+      <ScrollArea className="flex-1">
+        <div className="p-3 space-y-3">
+          {(course?.modules ?? []).map((mod: ModuleWithPages, mIdx: number) => {
+            const isExpanded = expandedModules.has(mod.id);
+            return (
+              <div key={mod.id}>
+                <button
+                  type="button"
+                  className="flex items-center gap-1 w-full px-2 py-1.5 rounded-md hover:bg-muted/40 group text-left"
+                  onClick={() => toggleModule(mod.id)}
+                  aria-expanded={isExpanded}
+                  aria-label={`${isExpanded ? "Collapse" : "Expand"} module ${mIdx + 1}: ${mod.title}`}
+                >
+                  {isExpanded
+                    ? <ChevronDown className="w-3.5 h-3.5 text-muted-foreground shrink-0" aria-hidden="true" />
+                    : <ChevronRight className="w-3.5 h-3.5 text-muted-foreground shrink-0" aria-hidden="true" />
+                  }
+                  <span className="font-semibold text-xs flex-1 truncate">
+                    M{mIdx + 1}: {mod.title}
+                  </span>
+                </button>
+                {isExpanded && (
+                  <div className="pl-5 pr-2 space-y-0.5 mt-0.5">
+                    {(mod.pages ?? []).map(page => (
+                      <button
+                        key={page.id}
+                        type="button"
+                        aria-current={selectedPageId === page.id ? "page" : undefined}
+                        className={`w-full text-left px-3 py-1.5 text-xs rounded-md transition-colors truncate ${
+                          selectedPageId === page.id
+                            ? "bg-primary/10 text-primary font-semibold"
+                            : "text-muted-foreground hover:bg-muted"
+                        }`}
+                        onClick={() => { setSelectedPageId(page.id); setMobileNavOpen(false); }}
+                      >
+                        {page.title}
+                      </button>
+                    ))}
+                    <button
+                      type="button"
+                      className="w-full text-left px-3 py-1 text-xs text-muted-foreground hover:text-primary flex items-center gap-1 transition-opacity"
+                      onClick={(e) => { e.stopPropagation(); handleAddPage(mod.id, mod.pages?.length ?? 0); }}
+                    >
+                      <Plus className="w-3 h-3" aria-hidden="true" /> Add page
+                    </button>
+                  </div>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      </ScrollArea>
+      <div className="p-3 border-t shrink-0">
+        <Button
+          variant="outline"
+          size="sm"
+          className="w-full h-8 text-xs gap-1.5"
+          onClick={handleAddModule}
+          disabled={createModule.isPending}
+        >
+          <Plus className="w-3.5 h-3.5" aria-hidden="true" /> Add Module
+        </Button>
+      </div>
+    </>
+  );
 
   return (
     <div className="h-screen flex flex-col bg-surface overflow-hidden">
       {/* Top Bar */}
-      <header className="h-14 bg-card border-b flex items-center justify-between px-4 shrink-0">
-        <div className="flex items-center gap-3">
-          <Button variant="ghost" size="icon" onClick={() => setLocation("/dashboard")} title="Back to dashboard">
-            <ArrowLeft className="w-5 h-5" />
+      <header className="h-14 bg-card border-b flex items-center justify-between px-2 sm:px-4 shrink-0 gap-2">
+        <div className="flex items-center gap-1 sm:gap-3 min-w-0">
+          <Sheet open={mobileNavOpen} onOpenChange={setMobileNavOpen}>
+            <SheetTrigger asChild>
+              <Button variant="ghost" size="icon" className="md:hidden shrink-0" aria-label="Open course outline">
+                <Menu className="w-5 h-5" aria-hidden="true" />
+              </Button>
+            </SheetTrigger>
+            <SheetContent side="left" className="p-0 w-72 flex flex-col">
+              <SheetHeader className="px-4 py-3 border-b text-left">
+                <SheetTitle className="flex items-center gap-2 text-xs font-semibold text-muted-foreground uppercase tracking-wide">
+                  <Layout className="w-3.5 h-3.5" aria-hidden="true" /> Curriculum
+                </SheetTitle>
+              </SheetHeader>
+              {sidebarContent}
+            </SheetContent>
+          </Sheet>
+          <Button variant="ghost" size="icon" onClick={() => setLocation("/dashboard")} aria-label="Back to dashboard" className="shrink-0 hidden sm:inline-flex">
+            <ArrowLeft className="w-5 h-5" aria-hidden="true" />
           </Button>
+          <label htmlFor="editor-course-title" className="sr-only">Course title</label>
           <Input
+            id="editor-course-title"
             value={courseTitle}
             onChange={e => setCourseTitle(e.target.value)}
             onBlur={handleTitleBlur}
-            className="w-60 font-bold border-transparent hover:border-border focus:border-primary bg-transparent"
+            className="flex-1 sm:w-60 sm:flex-initial font-bold border-transparent hover:border-border focus:border-primary bg-transparent min-w-0"
           />
         </div>
-        <div className="flex items-center gap-3">
+        <div className="flex items-center gap-2 sm:gap-3 shrink-0">
           <SaveIndicator status={saveStatus} />
           <Button
             variant="outline"
             size="sm"
             className="gap-1.5"
             onClick={() => window.open(`/preview/${id}`, "_blank")}
+            aria-label="Preview course in new tab"
           >
-            <Play className="w-4 h-4" /> Preview
+            <Play className="w-4 h-4" aria-hidden="true" /> <span className="hidden sm:inline">Preview</span>
           </Button>
           <Button
             size="sm"
             className="bg-primary gap-1.5"
             onClick={() => setLocation(`/course/${id}/publish`)}
           >
-            Review & Publish
+            <span className="hidden sm:inline">Review & Publish</span><span className="sm:hidden">Publish</span>
           </Button>
         </div>
       </header>
 
       <div className="flex flex-1 overflow-hidden">
-        {/* Left Sidebar — Module/Page Navigation */}
-        <div className="w-64 bg-card border-r shrink-0 flex flex-col overflow-hidden">
+        {/* Left Sidebar — Module/Page Navigation (desktop) */}
+        <nav aria-label="Course outline" className="w-64 bg-card border-r shrink-0 hidden md:flex flex-col overflow-hidden">
           <div className="px-4 py-3 border-b flex items-center gap-2 text-xs font-semibold text-muted-foreground uppercase tracking-wide shrink-0">
-            <Layout className="w-3.5 h-3.5" /> Curriculum
+            <Layout className="w-3.5 h-3.5" aria-hidden="true" /> Curriculum
           </div>
-          <ScrollArea className="flex-1">
-            <div className="p-3 space-y-3">
-              {(course?.modules ?? []).map((mod: ModuleWithPages, mIdx: number) => {
-                const isExpanded = expandedModules.has(mod.id);
-                return (
-                  <div key={mod.id}>
-                    <div
-                      className="flex items-center gap-1 w-full px-2 py-1.5 rounded-md hover:bg-muted/40 cursor-pointer group"
-                      onClick={() => toggleModule(mod.id)}
-                    >
-                      {isExpanded
-                        ? <ChevronDown className="w-3.5 h-3.5 text-muted-foreground shrink-0" />
-                        : <ChevronRight className="w-3.5 h-3.5 text-muted-foreground shrink-0" />
-                      }
-                      <span className="font-semibold text-xs flex-1 truncate">
-                        M{mIdx + 1}: {mod.title}
-                      </span>
-                    </div>
-                    {isExpanded && (
-                      <div className="pl-5 pr-2 space-y-0.5 mt-0.5">
-                        {(mod.pages ?? []).map(page => (
-                          <button
-                            key={page.id}
-                            className={`w-full text-left px-3 py-1.5 text-xs rounded-md transition-colors truncate ${
-                              selectedPageId === page.id
-                                ? "bg-primary/10 text-primary font-semibold"
-                                : "text-muted-foreground hover:bg-muted"
-                            }`}
-                            onClick={() => setSelectedPageId(page.id)}
-                          >
-                            {page.title}
-                          </button>
-                        ))}
-                        <button
-                          className="w-full text-left px-3 py-1 text-xs text-muted-foreground hover:text-primary flex items-center gap-1 opacity-0 hover:opacity-100 group-hover:opacity-60 transition-opacity focus:opacity-100"
-                          onClick={(e) => { e.stopPropagation(); handleAddPage(mod.id, mod.pages?.length ?? 0); }}
-                        >
-                          <Plus className="w-3 h-3" /> Add page
-                        </button>
-                      </div>
-                    )}
-                  </div>
-                );
-              })}
-            </div>
-          </ScrollArea>
-          <div className="p-3 border-t shrink-0">
-            <Button
-              variant="outline"
-              size="sm"
-              className="w-full h-8 text-xs gap-1.5"
-              onClick={handleAddModule}
-              disabled={createModule.isPending}
-            >
-              <Plus className="w-3.5 h-3.5" /> Add Module
-            </Button>
-          </div>
-        </div>
+          {sidebarContent}
+        </nav>
 
         {/* Center Canvas */}
-        <div className="flex-1 overflow-y-auto bg-surface p-8 flex justify-center">
+        <main id="main-content" aria-label="Page editor" className="flex-1 overflow-y-auto bg-surface p-4 sm:p-8 flex justify-center">
           {!selectedPageId ? (
             <div className="flex items-center justify-center h-full text-muted-foreground">
               Select a page from the sidebar to start editing
             </div>
           ) : (
-            <div className="w-full max-w-3xl bg-card rounded-xl shadow-sm border min-h-[600px] p-8">
+            <div className="w-full max-w-3xl bg-card rounded-xl shadow-sm border min-h-[600px] p-4 sm:p-8">
               {isBlocksLoading ? (
-                <div className="flex justify-center py-20">
-                  <Loader2 className="w-6 h-6 animate-spin text-primary" />
+                <div role="status" className="flex justify-center py-20">
+                  <Loader2 className="w-6 h-6 animate-spin text-primary" aria-hidden="true" />
+                  <span className="sr-only">Loading blocks…</span>
                 </div>
               ) : (
                 <div>
@@ -342,10 +378,10 @@ export default function Editor() {
               )}
             </div>
           )}
-        </div>
+        </main>
 
         {/* Right placeholder panel */}
-        <div className="w-64 bg-card border-l shrink-0 hidden xl:flex flex-col">
+        <aside aria-label="AI assistant" className="w-64 bg-card border-l shrink-0 hidden xl:flex flex-col">
           <div className="px-4 py-3 border-b text-xs font-semibold text-muted-foreground uppercase tracking-wide">
             AI Assistant
           </div>
@@ -354,7 +390,7 @@ export default function Editor() {
               AI content refinement coming soon. Use the Review & Publish flow to run an AI quality check on your course.
             </p>
           </div>
-        </div>
+        </aside>
       </div>
     </div>
   );

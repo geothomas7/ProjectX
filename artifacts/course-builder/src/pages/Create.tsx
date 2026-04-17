@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { useLocation } from "wouter";
+import { useLocation, Link } from "wouter";
 import { usePlanCourse } from "@workspace/api-client-react";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
@@ -8,6 +8,7 @@ import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { ChevronDown, Sparkles } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
+import { useDocumentTitle } from "@/hooks/use-document-title";
 
 type AudienceLevel = "beginner" | "intermediate" | "advanced";
 type CourseLength = "quick" | "standard" | "comprehensive";
@@ -19,6 +20,7 @@ const EXAMPLES = [
 ];
 
 export default function Create() {
+  useDocumentTitle("New course");
   const [, setLocation] = useLocation();
   const { toast } = useToast();
   const planCourse = usePlanCourse();
@@ -49,39 +51,47 @@ export default function Create() {
 
   return (
     <div className="min-h-screen bg-surface">
-      <header className="bg-card border-b px-6 py-4 flex items-center">
-        <div className="flex items-center gap-2 cursor-pointer" onClick={() => setLocation('/dashboard')}>
-          <div className="w-8 h-8 rounded bg-primary flex items-center justify-center text-white font-bold">C</div>
+      <header className="bg-card border-b px-4 sm:px-6 py-3 sm:py-4 flex items-center">
+        <Link href="/dashboard" aria-label="Back to dashboard" className="flex items-center gap-2 rounded-md">
+          <div aria-hidden="true" className="w-8 h-8 rounded bg-primary flex items-center justify-center text-white font-bold">C</div>
           <span className="font-bold text-xl text-primary">CourseAI</span>
-        </div>
+        </Link>
       </header>
 
-      <main className="max-w-2xl mx-auto p-6 py-12">
+      <main id="main-content" className="max-w-2xl mx-auto p-4 sm:p-6 py-8 sm:py-12">
         <div className="mb-8">
-          <h1 className="text-4xl font-extrabold mb-4 text-foreground tracking-tight">What do you want to teach?</h1>
-          <p className="text-lg text-muted-foreground">Describe your topic, and our AI will outline a complete course structure in seconds.</p>
+          <h1 className="text-3xl sm:text-4xl font-extrabold mb-3 sm:mb-4 text-foreground tracking-tight">What do you want to teach?</h1>
+          <p className="text-base sm:text-lg text-muted-foreground">Describe your topic, and our AI will outline a complete course structure in seconds.</p>
         </div>
 
         <div className="space-y-6">
           <div className="space-y-3">
+            <Label htmlFor="course-prompt" className="text-base">Topic description</Label>
             <Textarea
-              className="min-h-[160px] text-lg p-4 resize-none shadow-sm"
+              id="course-prompt"
+              className="min-h-[160px] text-base sm:text-lg p-4 resize-none shadow-sm"
               placeholder="E.g., A comprehensive guide to giving effective feedback for first-time managers..."
               value={prompt}
               onChange={(e) => setPrompt(e.target.value)}
               data-testid="input-prompt"
+              aria-describedby="course-prompt-examples"
             />
-            <div className="flex flex-wrap gap-2">
-              {EXAMPLES.map((example, i) => (
-                <button
-                  key={i}
-                  className="text-xs bg-muted/50 hover:bg-muted text-muted-foreground px-3 py-1.5 rounded-full transition-colors border text-left"
-                  onClick={() => setPrompt(example)}
-                  data-testid={`button-example-${i}`}
-                >
-                  {example}
-                </button>
-              ))}
+            <div id="course-prompt-examples">
+              <p className="text-xs text-muted-foreground mb-2">Need inspiration? Try one of these:</p>
+              <div className="flex flex-wrap gap-2">
+                {EXAMPLES.map((example, i) => (
+                  <button
+                    key={i}
+                    type="button"
+                    className="text-xs bg-muted/50 hover:bg-muted text-muted-foreground px-3 py-1.5 rounded-full transition-colors border text-left"
+                    onClick={() => setPrompt(example)}
+                    data-testid={`button-example-${i}`}
+                    aria-label={`Use example: ${example}`}
+                  >
+                    {example}
+                  </button>
+                ))}
+              </div>
             </div>
           </div>
 

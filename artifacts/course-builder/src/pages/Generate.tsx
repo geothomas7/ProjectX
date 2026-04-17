@@ -4,6 +4,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { CheckCircle2, CircleDashed, Loader2, ArrowRight } from "lucide-react";
+import { useDocumentTitle } from "@/hooks/use-document-title";
 
 export default function Generate() {
   const params = useParams();
@@ -11,6 +12,7 @@ export default function Generate() {
   const [, setLocation] = useLocation();
 
   const { data: course } = useGetCourse(id);
+  useDocumentTitle(course ? `${course.title} · Generating` : "Generating");
   
   // Poll every 3 seconds
   const { data: modules = [], isLoading } = useListModules(id, {
@@ -23,12 +25,12 @@ export default function Generate() {
     switch (status) {
       case 'ready':
       case 'edited':
-        return <CheckCircle2 className="w-5 h-5 text-success" />;
+        return <CheckCircle2 className="w-5 h-5 text-success" aria-label="Ready" />;
       case 'generating':
-        return <Loader2 className="w-5 h-5 text-warning animate-spin" />;
+        return <Loader2 className="w-5 h-5 text-warning animate-spin" aria-label="Generating" />;
       case 'queued':
       default:
-        return <CircleDashed className="w-5 h-5 text-muted-foreground" />;
+        return <CircleDashed className="w-5 h-5 text-muted-foreground" aria-label="Queued" />;
     }
   };
 
@@ -51,25 +53,31 @@ export default function Generate() {
 
   return (
     <div className="min-h-screen bg-surface flex flex-col">
-      <header className="bg-card border-b px-6 py-4 flex items-center justify-between">
-        <div>
-          <h1 className="font-bold text-xl">{course?.title || "Generating Course..."}</h1>
-          <p className="text-sm text-muted-foreground">Our AI is writing your course content</p>
+      <header className="bg-card border-b px-4 sm:px-6 py-3 sm:py-4 flex items-center justify-between gap-3">
+        <div className="min-w-0">
+          <h1 className="font-bold text-base sm:text-xl truncate">{course?.title || "Generating Course..."}</h1>
+          <p className="text-xs sm:text-sm text-muted-foreground">Our AI is writing your course content</p>
         </div>
         {isAllDone && (
-          <Button onClick={() => setLocation(`/course/${id}/edit`)} className="bg-primary gap-2">
-            Continue to Editor <ArrowRight className="w-4 h-4" />
+          <Button onClick={() => setLocation(`/course/${id}/edit`)} className="bg-primary gap-2 shrink-0">
+            Continue to Editor <ArrowRight className="w-4 h-4" aria-hidden="true" />
           </Button>
         )}
       </header>
 
-      <main className="flex-1 p-6 max-w-6xl mx-auto w-full">
+      <main id="main-content" className="flex-1 p-4 sm:p-6 max-w-6xl mx-auto w-full" aria-busy={!isAllDone}>
+        <div className="sr-only" aria-live="polite" aria-atomic="true">
+          {isAllDone
+            ? "All modules ready. You can continue to the editor."
+            : `${readyModules.length} of ${modules.length} modules ready, ${generatingModules.length} generating, ${queuedModules.length} queued.`}
+        </div>
         {isLoading && modules.length === 0 ? (
-          <div className="flex justify-center py-20">
-            <Loader2 className="w-8 h-8 animate-spin text-primary" />
+          <div role="status" className="flex justify-center py-20">
+            <Loader2 className="w-8 h-8 animate-spin text-primary" aria-hidden="true" />
+            <span className="sr-only">Loading modules…</span>
           </div>
         ) : (
-          <div className="grid md:grid-cols-3 gap-6 h-full items-start">
+          <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4 sm:gap-6 h-full items-start">
             {/* Queued Column */}
             <div className="bg-muted/10 rounded-xl p-4 border border-dashed">
               <h2 className="font-bold mb-4 flex items-center justify-between text-muted-foreground">

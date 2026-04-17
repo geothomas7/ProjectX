@@ -7,6 +7,7 @@ import { ScrollArea } from "@/components/ui/scroll-area";
 import { Progress } from "@/components/ui/progress";
 import { ChevronLeft, ChevronRight, Menu, X, BookOpen } from "lucide-react";
 import { PreviewBlock } from "@/components/blocks/PreviewBlock";
+import { useDocumentTitle } from "@/hooks/use-document-title";
 
 interface FlatPage {
   id: string;
@@ -20,6 +21,7 @@ export default function Preview() {
   const id = params.id!;
 
   const { data: course, isLoading: isCourseLoading } = useGetCourse(id);
+  useDocumentTitle(course ? `${course.title} · Preview` : "Preview");
   const [activePageId, setActivePageId] = useState<string | null>(null);
   const [sidebarOpen, setSidebarOpen] = useState(false);
 
@@ -35,10 +37,20 @@ export default function Preview() {
   });
 
   if (isCourseLoading) {
-    return <div className="min-h-screen flex items-center justify-center">Loading course...</div>;
+    return (
+      <main id="main-content" role="status" className="min-h-screen flex items-center justify-center text-muted-foreground">
+        <span className="sr-only">Loading course…</span>
+        <span aria-hidden="true">Loading course…</span>
+      </main>
+    );
   }
   if (!course) {
-    return <div className="min-h-screen flex items-center justify-center text-muted-foreground">Course not found.</div>;
+    return (
+      <main id="main-content" className="min-h-screen flex flex-col items-center justify-center p-8 text-center gap-3">
+        <h1 className="text-2xl font-bold">Course not found</h1>
+        <p className="text-muted-foreground">This course may have been removed or the link is incorrect.</p>
+      </main>
+    );
   }
 
   const allPages: FlatPage[] = [];
@@ -65,8 +77,15 @@ export default function Preview() {
       {/* Top Navbar */}
       <header className="h-14 bg-card border-b flex items-center justify-between px-4 shrink-0 sticky top-0 z-30">
         <div className="flex items-center gap-3">
-          <Button variant="ghost" size="icon" className="md:hidden" onClick={() => setSidebarOpen(!sidebarOpen)}>
-            {sidebarOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
+          <Button
+            variant="ghost"
+            size="icon"
+            className="md:hidden"
+            onClick={() => setSidebarOpen(!sidebarOpen)}
+            aria-label={sidebarOpen ? "Close course outline" : "Open course outline"}
+            aria-expanded={sidebarOpen}
+          >
+            {sidebarOpen ? <X className="w-5 h-5" aria-hidden="true" /> : <Menu className="w-5 h-5" aria-hidden="true" />}
           </Button>
           <span className="font-bold text-base hidden sm:block truncate max-w-xs">{course.title}</span>
         </div>
@@ -81,6 +100,7 @@ export default function Preview() {
       <div className="flex flex-1 overflow-hidden relative">
         {/* Sidebar */}
         <aside
+          aria-label="Course outline"
           className={`absolute md:relative inset-y-0 left-0 w-72 bg-surface border-r z-20 flex flex-col transform transition-transform duration-200 ease-in-out ${
             sidebarOpen ? "translate-x-0" : "-translate-x-full md:translate-x-0"
           }`}
@@ -107,6 +127,7 @@ export default function Preview() {
                               : "text-muted-foreground hover:bg-muted hover:text-foreground"
                           }`}
                           onClick={() => navigate(page.id)}
+                          aria-current={isActive ? "page" : undefined}
                         >
                           {page.title}
                         </button>
@@ -128,16 +149,17 @@ export default function Preview() {
         )}
 
         {/* Main Content */}
-        <main className="flex-1 flex flex-col overflow-hidden bg-background">
+        <main id="main-content" className="flex-1 flex flex-col overflow-hidden bg-background">
           <ScrollArea className="flex-1">
-            <div className="max-w-3xl mx-auto w-full px-6 py-10 md:px-12 md:py-14">
-              <h1 className="text-3xl md:text-4xl font-bold mb-8 text-foreground">
+            <div className="max-w-3xl mx-auto w-full px-4 sm:px-6 md:px-12 py-8 md:py-14">
+              <h1 className="text-2xl sm:text-3xl md:text-4xl font-bold mb-8 text-foreground">
                 {allPages[currentIndex]?.title ?? ""}
               </h1>
 
               {isBlocksLoading ? (
-                <div className="space-y-4 animate-pulse">
+                <div role="status" aria-live="polite" className="space-y-4 animate-pulse">
                   {[1, 2, 3].map(i => <div key={i} className="h-4 bg-muted rounded" />)}
+                  <span className="sr-only">Loading page content…</span>
                 </div>
               ) : blocks.length === 0 ? (
                 <div className="text-center py-20 text-muted-foreground border-2 border-dashed rounded-xl">

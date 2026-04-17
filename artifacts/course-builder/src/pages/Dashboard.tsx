@@ -7,8 +7,10 @@ import { Badge } from "@/components/ui/badge";
 import { Plus, BookOpen, Clock } from "lucide-react";
 import { useAuth } from "@/contexts/AuthContext";
 import { format } from "date-fns";
+import { useDocumentTitle } from "@/hooks/use-document-title";
 
 export default function Dashboard() {
+  useDocumentTitle("Dashboard");
   const { user, logout } = useAuth();
   const { data: courses, isLoading } = useListCourses();
 
@@ -31,29 +33,31 @@ export default function Dashboard() {
 
   return (
     <div className="min-h-screen bg-surface">
-      <header className="bg-card border-b px-6 py-4 flex items-center justify-between">
-        <div className="flex items-center gap-2">
-          <div className="w-8 h-8 rounded bg-primary flex items-center justify-center text-white font-bold">C</div>
+      <header className="bg-card border-b px-4 sm:px-6 py-3 sm:py-4 flex flex-wrap items-center justify-between gap-3">
+        <Link href="/dashboard" aria-label="CourseAI home" className="flex items-center gap-2 rounded-md">
+          <div aria-hidden="true" className="w-8 h-8 rounded bg-primary flex items-center justify-center text-white font-bold">C</div>
           <span className="font-bold text-xl text-primary">CourseAI</span>
-        </div>
-        <div className="flex items-center gap-4">
-          <span className="text-sm font-medium">{user?.fullName || user?.email}</span>
+        </Link>
+        <div className="flex items-center gap-2 sm:gap-4">
+          <span className="text-sm font-medium hidden sm:inline truncate max-w-[10rem]" title={user?.fullName || user?.email}>
+            {user?.fullName || user?.email}
+          </span>
           <Button variant="ghost" size="sm" onClick={() => logout()}>Log out</Button>
           <Link href="/create">
             <Button size="sm" className="gap-2">
-              <Plus className="w-4 h-4" /> New Course
+              <Plus className="w-4 h-4" aria-hidden="true" /> <span className="hidden xs:inline sm:inline">New Course</span><span className="sm:hidden">New</span>
             </Button>
           </Link>
         </div>
       </header>
 
-      <main className="max-w-6xl mx-auto p-6">
+      <main id="main-content" className="max-w-6xl mx-auto p-4 sm:p-6">
         <div className="flex items-center justify-between mb-8">
           <h1 className="text-3xl font-bold">My Courses</h1>
         </div>
 
         {isLoading ? (
-          <div className="grid md:grid-cols-2 lg:grid-cols-3 gap-6">
+          <div role="status" aria-live="polite" aria-label="Loading your courses" className="grid sm:grid-cols-2 lg:grid-cols-3 gap-6">
             {[1, 2, 3].map(i => (
               <Card key={i} className="animate-pulse">
                 <CardHeader className="h-32 bg-muted/50 rounded-t-xl" />
@@ -80,30 +84,32 @@ export default function Dashboard() {
             </Link>
           </div>
         ) : (
-          <div className="grid md:grid-cols-2 lg:grid-cols-3 gap-6">
+          <ul className="grid sm:grid-cols-2 lg:grid-cols-3 gap-6 list-none p-0">
             {courses.map((course) => (
-              <Link key={course.id} href={getNextStepUrl(course)}>
-                <Card className="hover:shadow-md transition-all cursor-pointer h-full flex flex-col">
-                  <CardHeader>
-                    <div className="flex justify-between items-start mb-2">
-                      <Badge variant="secondary" className={getStatusColor(course.status)}>
-                        {course.status.charAt(0).toUpperCase() + course.status.slice(1)}
-                      </Badge>
-                    </div>
-                    <CardTitle className="line-clamp-2 leading-tight">{course.title}</CardTitle>
-                    {course.description && (
-                      <CardDescription className="line-clamp-2 mt-2">{course.description}</CardDescription>
-                    )}
-                  </CardHeader>
-                  <CardContent className="flex-1" />
-                  <CardFooter className="text-xs text-muted-foreground border-t pt-4 flex items-center gap-2">
-                    <Clock className="w-3 h-3" /> 
-                    Last edited {format(new Date(course.updatedAt), "MMM d, yyyy")}
-                  </CardFooter>
-                </Card>
-              </Link>
+              <li key={course.id}>
+                <Link href={getNextStepUrl(course)} className="block rounded-xl">
+                  <Card className="hover:shadow-md transition-all cursor-pointer h-full flex flex-col">
+                    <CardHeader>
+                      <div className="flex justify-between items-start mb-2">
+                        <Badge variant="secondary" className={getStatusColor(course.status)}>
+                          {course.status.charAt(0).toUpperCase() + course.status.slice(1)}
+                        </Badge>
+                      </div>
+                      <CardTitle className="line-clamp-2 leading-tight">{course.title}</CardTitle>
+                      {course.description && (
+                        <CardDescription className="line-clamp-2 mt-2">{course.description}</CardDescription>
+                      )}
+                    </CardHeader>
+                    <CardContent className="flex-1" />
+                    <CardFooter className="text-xs text-muted-foreground border-t pt-4 flex items-center gap-2">
+                      <Clock className="w-3 h-3" aria-hidden="true" />
+                      <span>Last edited <time dateTime={new Date(course.updatedAt).toISOString()}>{format(new Date(course.updatedAt), "MMM d, yyyy")}</time></span>
+                    </CardFooter>
+                  </Card>
+                </Link>
+              </li>
             ))}
-          </div>
+          </ul>
         )}
       </main>
     </div>

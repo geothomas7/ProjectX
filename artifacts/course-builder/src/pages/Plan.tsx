@@ -4,11 +4,13 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
+import { Label } from "@/components/ui/label";
 import { useToast } from "@/hooks/use-toast";
-import { Loader2, Plus, Trash2, ChevronDown, ChevronRight } from "lucide-react";
+import { Loader2, Plus, Trash2, ChevronDown, ChevronRight, ArrowLeft } from "lucide-react";
 import { useState, useEffect } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { getGetCourseQueryKey } from "@workspace/api-client-react";
+import { useDocumentTitle } from "@/hooks/use-document-title";
 
 const TONES = [
   { id: "professional", label: "Professional", desc: "Clear, formal, business-oriented" },
@@ -35,6 +37,7 @@ export default function Plan() {
   const queryClient = useQueryClient();
 
   const { data: course, isLoading } = useGetCourse(id);
+  useDocumentTitle(course ? `${course.title} · Plan` : "Plan");
   const generateCourse = useGenerateCourse();
   const updateCourse = useUpdateCourse();
   const updateModule = useUpdateModule();
@@ -208,30 +211,37 @@ export default function Plan() {
 
   if (isLoading) {
     return (
-      <div className="min-h-screen flex items-center justify-center">
-        <Loader2 className="animate-spin w-8 h-8 text-primary" />
+      <div role="status" aria-live="polite" className="min-h-screen flex items-center justify-center">
+        <Loader2 className="animate-spin w-8 h-8 text-primary" aria-hidden="true" />
+        <span className="sr-only">Loading course plan…</span>
       </div>
     );
   }
 
   if (!course) {
-    return <div className="p-8 text-center text-muted-foreground">Course not found.</div>;
+    return (
+      <main id="main-content" className="min-h-screen flex flex-col items-center justify-center p-8 text-center gap-4">
+        <h1 className="text-2xl font-bold">Course not found</h1>
+        <p className="text-muted-foreground">This course may have been deleted or you don't have access.</p>
+        <Button onClick={() => setLocation("/dashboard")}>Back to dashboard</Button>
+      </main>
+    );
   }
 
   const isPending = isSaving || generateCourse.isPending;
 
   return (
-    <div className="min-h-screen flex flex-col bg-surface pb-28">
-      <header className="bg-card border-b px-6 py-4 flex items-center justify-between sticky top-0 z-10">
-        <div className="flex items-center gap-4">
-          <Button variant="ghost" size="sm" onClick={() => setLocation("/dashboard")}>
-            ← Back
+    <div className="min-h-screen flex flex-col bg-surface pb-40 sm:pb-28">
+      <header className="bg-card border-b px-4 sm:px-6 py-3 sm:py-4 flex items-center justify-between sticky top-0 z-10">
+        <div className="flex items-center gap-2 sm:gap-4 min-w-0">
+          <Button variant="ghost" size="sm" className="gap-1.5 shrink-0" onClick={() => setLocation("/dashboard")} aria-label="Back to dashboard">
+            <ArrowLeft className="w-4 h-4" aria-hidden="true" /> <span className="hidden sm:inline">Back</span>
           </Button>
-          <h1 className="font-bold text-xl">Review Your Course Plan</h1>
+          <h1 className="font-bold text-base sm:text-xl truncate">Review Your Course Plan</h1>
         </div>
       </header>
 
-      <main className="flex-1 max-w-3xl mx-auto w-full p-6 space-y-8">
+      <main id="main-content" className="flex-1 max-w-3xl mx-auto w-full p-4 sm:p-6 space-y-6 sm:space-y-8">
         {/* Course Brief */}
         <Card>
           <CardHeader>
@@ -239,8 +249,9 @@ export default function Plan() {
           </CardHeader>
           <CardContent className="space-y-4">
             <div className="space-y-1.5">
-              <label className="text-sm font-medium text-muted-foreground">Title</label>
+              <Label htmlFor="course-title" className="text-sm text-muted-foreground">Title</Label>
               <Input
+                id="course-title"
                 value={title}
                 onChange={(e) => setTitle(e.target.value)}
                 className="font-semibold text-base"
@@ -248,8 +259,9 @@ export default function Plan() {
               />
             </div>
             <div className="space-y-1.5">
-              <label className="text-sm font-medium text-muted-foreground">Description</label>
+              <Label htmlFor="course-description" className="text-sm text-muted-foreground">Description</Label>
               <Textarea
+                id="course-description"
                 value={description}
                 onChange={(e) => setDescription(e.target.value)}
                 className="resize-none"
@@ -271,7 +283,9 @@ export default function Plan() {
                 <div className="mt-2 w-5 h-5 rounded-full bg-primary/10 text-primary text-xs flex items-center justify-center font-bold shrink-0">
                   {i + 1}
                 </div>
+                <label htmlFor={`outcome-${i}`} className="sr-only">Learning outcome {i + 1}</label>
                 <Input
+                  id={`outcome-${i}`}
                   value={outcome}
                   onChange={(e) => updateOutcome(i, e.target.value)}
                   placeholder={`Learning outcome ${i + 1}`}
@@ -283,8 +297,9 @@ export default function Plan() {
                   className="text-muted-foreground hover:text-destructive shrink-0"
                   onClick={() => removeOutcome(i)}
                   disabled={outcomes.length <= 1}
+                  aria-label={`Delete learning outcome ${i + 1}`}
                 >
-                  <Trash2 className="w-4 h-4" />
+                  <Trash2 className="w-4 h-4" aria-hidden="true" />
                 </Button>
               </div>
             ))}
@@ -304,20 +319,26 @@ export default function Plan() {
               <div key={mod.id} className="border rounded-lg overflow-hidden">
                 <div className="flex items-center gap-2 p-3 bg-muted/30">
                   <button
-                    className="text-muted-foreground hover:text-foreground"
+                    type="button"
+                    className="text-muted-foreground hover:text-foreground rounded-sm"
                     onClick={() => toggleModule(mod.id)}
+                    aria-expanded={expandedModules.has(mod.id)}
+                    aria-label={`${expandedModules.has(mod.id) ? "Collapse" : "Expand"} module ${mi + 1}: ${mod.title}`}
                   >
                     {expandedModules.has(mod.id)
-                      ? <ChevronDown className="w-4 h-4" />
-                      : <ChevronRight className="w-4 h-4" />
+                      ? <ChevronDown className="w-4 h-4" aria-hidden="true" />
+                      : <ChevronRight className="w-4 h-4" aria-hidden="true" />
                     }
                   </button>
                   <span className="text-xs font-bold text-muted-foreground w-6 shrink-0">M{mi + 1}</span>
+                  <label htmlFor={`mod-${mod.id}`} className="sr-only">Module {mi + 1} title</label>
                   <Input
+                    id={`mod-${mod.id}`}
                     value={mod.title}
                     onChange={(e) => updateModuleTitle(mod.id, e.target.value)}
                     className="flex-1 h-8 text-sm font-semibold bg-transparent border-transparent shadow-none px-1 focus-visible:border-border focus-visible:bg-card"
                     placeholder="Module title"
+                    aria-label={`Module ${mi + 1} title`}
                   />
                   <Button
                     variant="ghost"
@@ -325,8 +346,9 @@ export default function Plan() {
                     className="w-7 h-7 text-muted-foreground hover:text-destructive shrink-0"
                     onClick={() => removeLocalModule(mod.id)}
                     disabled={modules.length <= 1}
+                    aria-label={`Delete module ${mi + 1}`}
                   >
-                    <Trash2 className="w-3.5 h-3.5" />
+                    <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
                   </Button>
                 </div>
 
@@ -340,6 +362,7 @@ export default function Plan() {
                           onChange={(e) => updateLocalPage(mod.id, page.id, e.target.value)}
                           className="flex-1 h-7 text-sm border-transparent shadow-none px-1 focus-visible:border-border"
                           placeholder={`Page ${pi + 1}`}
+                          aria-label={`Page ${pi + 1} title`}
                         />
                         <Button
                           variant="ghost"
@@ -347,8 +370,9 @@ export default function Plan() {
                           className="w-6 h-6 text-muted-foreground hover:text-destructive shrink-0"
                           onClick={() => removeLocalPage(mod.id, page.id)}
                           disabled={mod.pages.length <= 1}
+                          aria-label={`Delete page ${pi + 1}`}
                         >
-                          <Trash2 className="w-3 h-3" />
+                          <Trash2 className="w-3 h-3" aria-hidden="true" />
                         </Button>
                       </div>
                     ))}
@@ -399,22 +423,22 @@ export default function Plan() {
 
       {/* Sticky bottom bar */}
       <div className="fixed bottom-0 left-0 right-0 bg-card border-t shadow-lg z-10">
-        <div className="max-w-3xl mx-auto px-6 py-4 flex items-center justify-between gap-4">
-          <p className="text-sm text-muted-foreground">
-            Review your plan, make edits, then approve to start content generation.
+        <div className="max-w-3xl mx-auto px-4 sm:px-6 py-3 sm:py-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+          <p className="text-sm text-muted-foreground hidden sm:block">
+            Review your plan, then approve to start content generation.
           </p>
-          <div className="flex gap-3 shrink-0">
-            <Button variant="outline" disabled>
+          <div className="flex gap-2 sm:gap-3 shrink-0 w-full sm:w-auto">
+            <Button variant="outline" disabled className="hidden sm:inline-flex">
               Refine with AI
             </Button>
             <Button
               size="lg"
-              className="bg-success hover:bg-success/90 text-white font-bold px-8 gap-2"
+              className="bg-success hover:bg-success/90 text-white font-bold px-4 sm:px-8 gap-2 flex-1 sm:flex-initial"
               onClick={handleApprove}
               disabled={isPending}
               data-testid="button-approve"
             >
-              {isPending && <Loader2 className="w-4 h-4 animate-spin" />}
+              {isPending && <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />}
               Approve & Build Course
             </Button>
           </div>
