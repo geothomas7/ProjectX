@@ -3,7 +3,7 @@ import JSZip from "jszip";
 interface ScormBlock {
   id: string;
   type: string;
-  content: Record<string, unknown>;
+  content: unknown;
   sortOrder: number;
 }
 
@@ -54,7 +54,7 @@ export async function buildScormPackage(opts: ScormPackageOptions): Promise<Buff
     })),
   };
 
-  zip.file("content.json", JSON.stringify(contentData, null, 2));
+  zip.file("content.json", JSON.stringify(contentData));
 
   const manifest = buildManifest(opts.courseId, opts.courseTitle, opts.modules);
   zip.file("imsmanifest.xml", manifest);

@@ -14,9 +14,7 @@ export default function Generate() {
   
   // Poll every 3 seconds
   const { data: modules = [], isLoading } = useListModules(id, {
-    query: {
-      refetchInterval: 3000,
-    }
+    query: { refetchInterval: 3000 } as never,
   });
 
   const isAllDone = modules.length > 0 && modules.every(m => m.status === 'ready' || m.status === 'edited');

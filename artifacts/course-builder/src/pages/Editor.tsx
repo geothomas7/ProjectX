@@ -36,9 +36,7 @@ export default function Editor() {
   }, [course, selectedPageId]);
 
   const { data: blocks = [], isLoading: isBlocksLoading } = useListBlocks(selectedPageId || "", {
-    query: {
-      enabled: !!selectedPageId,
-    }
+    query: { enabled: !!selectedPageId } as never,
   });
 
   const createBlock = useCreateBlock();

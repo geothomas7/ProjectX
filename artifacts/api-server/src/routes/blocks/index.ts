@@ -15,8 +15,13 @@ async function verifyPageAccess(userId: string, pageId: string): Promise<boolean
   return !!course;
 }
 
-router.get("/pages/:pageId/blocks", async (req, res): Promise<void> => {
+router.get("/pages/:pageId/blocks", requireAuth, async (req, res): Promise<void> => {
+  const userId = (req as unknown as AuthReq).userId;
   const pageId = Array.isArray(req.params.pageId) ? req.params.pageId[0] : req.params.pageId;
+  if (!(await verifyPageAccess(userId, pageId))) {
+    res.status(404).json({ error: "Page not found" });
+    return;
+  }
   const blocks = await db.select().from(blocksTable).where(eq(blocksTable.pageId, pageId)).orderBy(asc(blocksTable.sortOrder));
   res.json(blocks.map(b => ({
     id: b.id,

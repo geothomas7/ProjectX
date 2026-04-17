@@ -1,4 +1,5 @@
 import { useListCourses } from "@workspace/api-client-react";
+import type { Course } from "@workspace/api-client-react";
 import { Link } from "wouter";
 import { Button } from "@/components/ui/button";
 import { Card, CardHeader, CardTitle, CardDescription, CardContent, CardFooter } from "@/components/ui/card";
@@ -21,7 +22,7 @@ export default function Dashboard() {
     }
   };
 
-  const getNextStepUrl = (course: any) => {
+  const getNextStepUrl = (course: Course) => {
     if (course.status === "planning") return `/course/${course.id}/plan`;
     if (course.status === "generating") return `/course/${course.id}/generate`;
     if (course.status === "draft") return `/course/${course.id}/edit`;

@@ -105,9 +105,7 @@ export default function Preview() {
   }, [course, activePageId]);
 
   const { data: blocks = [], isLoading: isBlocksLoading } = useListBlocks(activePageId || "", {
-    query: {
-      enabled: !!activePageId,
-    }
+    query: { enabled: !!activePageId } as never,
   });
 
   if (isCourseLoading) {
