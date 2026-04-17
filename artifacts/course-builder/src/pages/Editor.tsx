@@ -14,7 +14,7 @@ import { ScrollArea } from "@/components/ui/scroll-area";
 import { Separator } from "@/components/ui/separator";
 import {
   ArrowLeft, Play, Layout, Type, MessageSquare, Image as ImageIcon,
-  CheckSquare, Minus, ListCollapse, Plus, Video, Check, Loader2, ChevronDown, ChevronRight,
+  CheckSquare, Minus, ListCollapse, Plus, Video, Check, Loader2, ChevronDown, ChevronRight, PlayCircle,
 } from "lucide-react";
 import { EditorBlock, DEFAULT_BLOCK_CONTENT } from "@/components/blocks/EditorBlock";
 
@@ -24,6 +24,7 @@ const BLOCK_TYPES: { type: BlockType; icon: React.ReactNode; label: string }[] =
   { type: "text", icon: <Type className="w-4 h-4" />, label: "Text" },
   { type: "callout", icon: <MessageSquare className="w-4 h-4" />, label: "Callout" },
   { type: "quiz", icon: <CheckSquare className="w-4 h-4" />, label: "Quiz" },
+  { type: "scenario", icon: <PlayCircle className="w-4 h-4" />, label: "Scenario" },
   { type: "image", icon: <ImageIcon className="w-4 h-4" />, label: "Image" },
   { type: "accordion", icon: <ListCollapse className="w-4 h-4" />, label: "Accordion" },
   { type: "divider", icon: <Minus className="w-4 h-4" />, label: "Divider" },
