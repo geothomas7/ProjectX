@@ -41,6 +41,23 @@ const SEEDS: { taskType: TaskType; prompt: string }[] = [
 
 export async function seedRoutingExamples(): Promise<void> {
   try {
+    // Ensure pgvector + the schema this seed depends on exist before we
+    // try to query routing_examples. This is the runtime equivalent of a
+    // migration step for environments without a migration toolchain run.
+    await db.execute(sql`CREATE EXTENSION IF NOT EXISTS vector`);
+    await db.execute(sql`
+      CREATE TABLE IF NOT EXISTS routing_examples (
+        id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+        task_type text NOT NULL,
+        example_prompt text NOT NULL,
+        embedding vector(256) NOT NULL,
+        created_at timestamptz NOT NULL DEFAULT now()
+      )
+    `);
+    await db.execute(sql`
+      CREATE UNIQUE INDEX IF NOT EXISTS routing_examples_task_prompt_uniq
+        ON routing_examples (task_type, example_prompt)
+    `);
     const existing = await db.execute<{ task_type: string; example_prompt: string }>(
       sql`SELECT task_type, example_prompt FROM routing_examples`,
     );

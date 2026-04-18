@@ -4,7 +4,7 @@ import { eq, and, asc, gte, gt, lt, sql } from "drizzle-orm";
 import { requireAuth } from "../../lib/auth";
 import { scheduleSnapshot } from "../../lib/snapshot";
 import { rewriteBlock } from "../../lib/claude";
-import { enforceAiQuota } from "../../lib/billing";
+import { enforceAiQuota, recordAiUsage } from "../../lib/billing";
 
 const router: IRouter = Router();
 type AuthReq = typeof import("express").request & { userId: string };
@@ -155,6 +155,7 @@ router.post("/blocks/:blockId/rewrite", requireAuth, enforceAiQuota, async (req,
     return;
   }
   try {
+    await recordAiUsage(userId, "generate");
     const newContent = await rewriteBlock({
       block: { type: block.type, content: block.content as Record<string, unknown> },
       instruction,

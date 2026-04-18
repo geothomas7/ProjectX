@@ -8,6 +8,7 @@ import { snapshotCourse, restoreCourseSnapshot } from "../../lib/snapshot";
 import {
   enforceAiQuota,
   enforceCourseQuota,
+  recordAiUsage,
   requirePro,
 } from "../../lib/billing";
 
@@ -43,6 +44,7 @@ router.post("/courses", requireAuth, enforceCourseQuota, enforceAiQuota, async (
   }
 
   const [user] = await db.select().from(usersTable).where(eq(usersTable.id, userId));
+  await recordAiUsage(userId, "generate");
   const plan = await generateCoursePlan({ prompt, brief: user?.orgName ? { orgName: user.orgName } : undefined, userId });
 
   const courseBrief = {
@@ -216,6 +218,7 @@ router.post("/courses/:id/generate", requireAuth, enforceAiQuota, async (req, re
   const { tone } = req.body;
 
   await db.update(coursesTable).set({ status: "generating" }).where(eq(coursesTable.id, id));
+  await recordAiUsage(userId, "generate");
 
   const modules = await db.select().from(modulesTable).where(eq(modulesTable.courseId, id)).orderBy(asc(modulesTable.sortOrder));
 
@@ -293,6 +296,7 @@ router.post("/courses/:id/review", requireAuth, enforceAiQuota, async (req, res)
   }
   const brief = course.courseBrief as Record<string, unknown>;
   const outcomes = (brief.learningOutcomes as string[]) || [];
+  await recordAiUsage(userId, "review");
   const report = await generateQualityReview({ courseBrief: brief, outcomes, content: allContent, userId, courseId: id });
   res.json(report);
 });
@@ -385,6 +389,7 @@ router.post("/courses/:id/refine-plan", requireAuth, enforceAiQuota, async (req,
     userId,
     courseId: id,
   });
+  await recordAiUsage(userId, "refine");
 
   if (!refined.clarifyingQuestion) {
     // Apply changes: update title/description, learningOutcomes in brief, replace modules/pages.
@@ -478,6 +483,7 @@ router.post("/courses/:id/health", requireAuth, enforceAiQuota, async (req, res)
   }
   const brief = course.courseBrief as Record<string, unknown>;
   const outcomes = (brief.learningOutcomes as string[]) || [];
+  await recordAiUsage(userId, "health");
   const report = await generateQualityReview({ courseBrief: brief, outcomes, content: allContent, userId, courseId: id });
   const health = {
     score: (report.score as number) ?? 0,

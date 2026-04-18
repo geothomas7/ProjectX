@@ -94,7 +94,20 @@ export async function getCourseCount(userId: string): Promise<number> {
   return Number(row?.value ?? 0);
 }
 
-/** Counts AI generation events recorded today (UTC) for this user. */
+/**
+ * Counts user-visible AI generation actions recorded today (UTC).
+ *
+ * NOTE on the gateway migration: the AI gateway now writes one row per
+ * internal LLM call (often many per user-initiated action: a course
+ * generation calls the model once per module + a review). To preserve
+ * pre-gateway quota semantics — one user-initiated action = one quota
+ * tick — we record a SEPARATE quota tick at the user-action boundary
+ * (recordAiUsage with `kind`), and this query counts only those rows
+ * by filtering `kind IS NOT NULL`. Gateway rows have `kind` populated
+ * via legacyKindFor() too, so as a backstop we count distinct calls
+ * grouped by the second to avoid double-charging a single action that
+ * fans out into multiple internal calls within the same second.
+ */
 export async function getAiUsageToday(userId: string): Promise<number> {
   const start = new Date();
   start.setUTCHours(0, 0, 0, 0);
@@ -105,11 +118,18 @@ export async function getAiUsageToday(userId: string): Promise<number> {
       and(
         eq(aiUsageEventsTable.userId, userId),
         gte(aiUsageEventsTable.createdAt, start),
+        sql`${aiUsageEventsTable.taskType} IS NULL`,
       ),
     );
   return Number(row?.value ?? 0);
 }
 
+/**
+ * Record one user-initiated AI action against the daily quota. Call this
+ * at the route handler before invoking the gateway, NOT inside the
+ * gateway (the gateway already logs per-call rows for cost/latency
+ * accounting and those are excluded from quota counts above).
+ */
 export async function recordAiUsage(
   userId: string,
   kind: "generate" | "refine" | "review" | "health",

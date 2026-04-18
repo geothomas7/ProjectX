@@ -1,6 +1,7 @@
 import { db, routingExamplesTable } from "@workspace/db";
 import { sql } from "drizzle-orm";
-import { localEmbed, vectorLiteral } from "./aiEmbedding";
+import { vectorLiteral } from "./aiEmbedding";
+import { embed } from "./aiGateway";
 
 /**
  * The router decides which provider+model handles a given task.
@@ -49,6 +50,9 @@ export interface RouteRequest {
   taskType?: TaskType;
   prompt?: string;
   modelOverride?: { provider: string; modelId: string };
+  /** Identity for metering the classifier embed call (when used). */
+  userId?: string;
+  courseId?: string;
 }
 
 export async function route(req: RouteRequest): Promise<RouteDecision> {
@@ -67,8 +71,11 @@ export async function route(req: RouteRequest): Promise<RouteDecision> {
   }
 
   // Embedding fallback: classify the prompt against seeded examples.
-  if (req.prompt) {
-    const vec = vectorLiteral(localEmbed(req.prompt));
+  // Routed through gateway.embed() so the classifier call shows up in
+  // ai_usage_events alongside the actual model call it routed to.
+  if (req.prompt && req.userId) {
+    const vecArr = await embed(req.prompt, { userId: req.userId, courseId: req.courseId });
+    const vec = vectorLiteral(vecArr);
     const rows = await db.execute<{ task_type: string; distance: number }>(sql`
       SELECT task_type, embedding <=> ${vec}::vector AS distance
       FROM routing_examples
