@@ -115,18 +115,46 @@ router.post("/blocks/:blockId/move", requireAuth, async (req, res): Promise<void
     res.status(403).json({ error: "Forbidden" });
     return;
   }
-  const { direction } = req.body;
-  const allBlocks = await db.select().from(blocksTable).where(eq(blocksTable.pageId, block.pageId)).orderBy(asc(blocksTable.sortOrder));
-  const idx = allBlocks.findIndex(b => b.id === blockId);
-  if (direction === "up" && idx > 0) {
-    const prev = allBlocks[idx - 1];
-    await db.update(blocksTable).set({ sortOrder: prev.sortOrder }).where(eq(blocksTable.id, block.id));
-    await db.update(blocksTable).set({ sortOrder: block.sortOrder }).where(eq(blocksTable.id, prev.id));
-  } else if (direction === "down" && idx < allBlocks.length - 1) {
-    const next = allBlocks[idx + 1];
-    await db.update(blocksTable).set({ sortOrder: next.sortOrder }).where(eq(blocksTable.id, block.id));
-    await db.update(blocksTable).set({ sortOrder: block.sortOrder }).where(eq(blocksTable.id, next.id));
+  const { direction, targetIndex } = req.body as { direction?: "up" | "down"; targetIndex?: number };
+
+  // Validate: exactly one of `direction` or `targetIndex` must be provided.
+  const hasDirection = direction === "up" || direction === "down";
+  const hasTargetIndex = typeof targetIndex === "number" && Number.isFinite(targetIndex);
+  if (hasDirection === hasTargetIndex) {
+    res.status(400).json({ error: "Provide exactly one of `direction` or `targetIndex`." });
+    return;
   }
+
+  // All read+write happens inside a single transaction. Both branches compute
+  // the desired final order and densely renumber every block (0..n-1) so that
+  // concurrent reorders cannot leave duplicate or sparse sort_order values.
+  await db.transaction(async (tx) => {
+    const allBlocks = await tx.select().from(blocksTable)
+      .where(eq(blocksTable.pageId, block.pageId))
+      .orderBy(asc(blocksTable.sortOrder));
+    const idx = allBlocks.findIndex(b => b.id === blockId);
+    if (idx === -1) return;
+
+    let dest: number;
+    if (hasTargetIndex) {
+      dest = Math.max(0, Math.min(allBlocks.length - 1, Math.trunc(targetIndex as number)));
+    } else if (direction === "up") {
+      dest = Math.max(0, idx - 1);
+    } else {
+      dest = Math.min(allBlocks.length - 1, idx + 1);
+    }
+    if (dest === idx) return;
+
+    const reordered = allBlocks.slice();
+    const [moved] = reordered.splice(idx, 1);
+    reordered.splice(dest, 0, moved);
+    for (let i = 0; i < reordered.length; i++) {
+      if (reordered[i].sortOrder !== i) {
+        await tx.update(blocksTable).set({ sortOrder: i }).where(eq(blocksTable.id, reordered[i].id));
+      }
+    }
+  });
+
   if (access.courseId) scheduleSnapshot({ courseId: access.courseId, userId, label: "Block reordered" });
   res.json({ ok: true });
 });

@@ -1053,11 +1053,15 @@ components:
 
     MoveBlockRequest:
       type: object
+      description: Reorder a block. Provide either `direction` for an adjacent swap or `targetIndex` for an arbitrary repositioning within the same page.
       properties:
         direction:
           type: string
           enum: [up, down]
-      required: [direction]
+        targetIndex:
+          type: integer
+          minimum: 0
+          description: Zero-based destination position for the block within its page. Mutually exclusive with `direction`.
 
     CourseMessage:
       type: object

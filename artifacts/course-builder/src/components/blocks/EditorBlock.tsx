@@ -1,4 +1,6 @@
 import { useState, useCallback, useRef } from "react";
+import { useSortable } from "@dnd-kit/sortable";
+import { CSS } from "@dnd-kit/utilities";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
@@ -287,17 +289,67 @@ function VideoPlaceholder({ block }: { block: Block }) {
 }
 
 export function EditorBlock({ block, index, total, onUpdate, onDelete, onMove }: EditorBlockProps) {
+  const {
+    attributes,
+    listeners,
+    setNodeRef,
+    setActivatorNodeRef,
+    transform,
+    transition,
+    isDragging,
+  } = useSortable({ id: block.id });
+
+  const style: React.CSSProperties = {
+    transform: CSS.Transform.toString(transform),
+    transition,
+    opacity: isDragging ? 0.4 : 1,
+    zIndex: isDragging ? 20 : undefined,
+  };
+
+  // ⌥↑ / ⌥↓ keyboard shortcut on the block container nudges it up/down.
+  // Ignore events from text-editing fields so users can navigate by word
+  // (Alt+Arrow on Mac/Linux) without accidentally reordering blocks.
+  const handleKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
+    if (!e.altKey) return;
+    if (e.key !== "ArrowUp" && e.key !== "ArrowDown") return;
+    const target = e.target as HTMLElement | null;
+    if (target) {
+      const tag = target.tagName;
+      if (tag === "INPUT" || tag === "TEXTAREA" || target.isContentEditable) return;
+    }
+    if (e.key === "ArrowUp" && index > 0) {
+      e.preventDefault();
+      onMove(block.id, "up");
+    } else if (e.key === "ArrowDown" && index < total - 1) {
+      e.preventDefault();
+      onMove(block.id, "down");
+    }
+  };
+
   return (
-    <div className="group relative border border-transparent hover:border-border/60 rounded-xl -mx-2 px-2 py-3 transition-colors">
+    <div
+      ref={setNodeRef}
+      style={style}
+      tabIndex={0}
+      role="group"
+      aria-roledescription="Sortable block"
+      aria-label={`Block ${index + 1} of ${total} (${block.type}). Press Alt + Up or Alt + Down to reorder.`}
+      data-testid={`block-${block.id}`}
+      onKeyDown={handleKeyDown}
+      className={`group relative border rounded-xl -mx-2 px-2 py-3 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 ${
+        isDragging ? "border-primary bg-primary/5 shadow-lg" : "border-transparent hover:border-border/60"
+      }`}
+    >
       {/* Hover Toolbar */}
-      <div className="absolute -right-2 top-3 opacity-0 group-hover:opacity-100 transition-opacity flex flex-col gap-0.5 bg-card shadow-md border rounded-lg p-1 z-10">
+      <div className="absolute -right-2 top-3 opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition-opacity flex flex-col gap-0.5 bg-card shadow-md border rounded-lg p-1 z-10">
         <Button
           variant="ghost"
           size="icon"
           className="w-7 h-7 rounded-md"
           onClick={() => onMove(block.id, "up")}
           disabled={index === 0}
-          title="Move up"
+          title="Move up (Alt+↑)"
+          aria-label="Move block up"
         >
           <ArrowUp className="w-3.5 h-3.5" />
         </Button>
@@ -307,7 +359,8 @@ export function EditorBlock({ block, index, total, onUpdate, onDelete, onMove }:
           className="w-7 h-7 rounded-md"
           onClick={() => onMove(block.id, "down")}
           disabled={index === total - 1}
-          title="Move down"
+          title="Move down (Alt+↓)"
+          aria-label="Move block down"
         >
           <ArrowDown className="w-3.5 h-3.5" />
         </Button>
@@ -318,15 +371,24 @@ export function EditorBlock({ block, index, total, onUpdate, onDelete, onMove }:
           className="w-7 h-7 rounded-md text-destructive hover:text-destructive hover:bg-destructive/10"
           onClick={() => onDelete(block.id)}
           title="Delete block"
+          aria-label="Delete block"
         >
           <Trash2 className="w-3.5 h-3.5" />
         </Button>
       </div>
 
-      {/* Drag handle (visual only) */}
-      <div className="absolute -left-4 top-1/2 -translate-y-1/2 opacity-0 group-hover:opacity-30 cursor-grab">
-        <GripVertical className="w-4 h-4 text-muted-foreground" />
-      </div>
+      {/* Drag handle — also receives keyboard sensor focus */}
+      <button
+        ref={setActivatorNodeRef}
+        type="button"
+        {...attributes}
+        {...listeners}
+        aria-label={`Drag to reorder block ${index + 1}`}
+        data-testid={`drag-handle-${block.id}`}
+        className="absolute -left-5 top-1/2 -translate-y-1/2 opacity-0 group-hover:opacity-60 hover:opacity-100 focus-visible:opacity-100 cursor-grab active:cursor-grabbing touch-none p-1 rounded focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
+      >
+        <GripVertical className="w-4 h-4 text-muted-foreground" aria-hidden="true" />
+      </button>
 
       {/* Block content */}
       {block.type === "text" && <TextEditor block={block} onUpdate={onUpdate} />}

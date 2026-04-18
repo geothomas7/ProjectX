@@ -643,9 +643,22 @@ export const MoveBlockParams = zod.object({
   blockId: zod.coerce.string(),
 });
 
-export const MoveBlockBody = zod.object({
-  direction: zod.enum(["up", "down"]),
-});
+export const moveBlockBodyTargetIndexMin = 0;
+
+export const MoveBlockBody = zod
+  .object({
+    direction: zod.enum(["up", "down"]).optional(),
+    targetIndex: zod
+      .number()
+      .min(moveBlockBodyTargetIndexMin)
+      .optional()
+      .describe(
+        "Zero-based destination position for the block within its page. Mutually exclusive with `direction`.",
+      ),
+  })
+  .describe(
+    "Reorder a block. Provide either `direction` for an adjacent swap or `targetIndex` for an arbitrary repositioning within the same page.",
+  );
 
 export const MoveBlockResponse = zod.object({
   ok: zod.boolean(),

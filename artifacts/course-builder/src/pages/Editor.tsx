@@ -10,6 +10,14 @@ import {
 } from "@workspace/api-client-react";
 import type { Block, BlockType, ModuleWithPages } from "@workspace/api-client-react";
 import { useQueryClient } from "@tanstack/react-query";
+import {
+  DndContext, PointerSensor, KeyboardSensor, TouchSensor,
+  useSensor, useSensors, closestCenter,
+  type DragEndEvent,
+} from "@dnd-kit/core";
+import {
+  SortableContext, sortableKeyboardCoordinates, verticalListSortingStrategy,
+} from "@dnd-kit/sortable";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { ScrollArea } from "@/components/ui/scroll-area";
@@ -233,9 +241,73 @@ export default function Editor() {
     deleteBlock.mutate({ blockId }, { onSuccess: () => { invalidateBlocks(); scheduleHealthRerun(); } });
   }, [deleteBlock, invalidateBlocks, scheduleHealthRerun]);
 
+  // Apply an optimistic reorder against the cached blocks list and dispatch
+  // the move mutation. Cancels any in-flight refetch so the optimistic order
+  // sticks; on error reverts to the snapshot taken at call time.
+  const applyOptimisticMove = useCallback(async (
+    pageId: string,
+    blockId: string,
+    payload: { direction?: "up" | "down"; targetIndex?: number },
+    reorderFn: (current: Block[]) => Block[] | null,
+  ) => {
+    const queryKey = getListBlocksQueryKey(pageId);
+    await queryClient.cancelQueries({ queryKey });
+    const previous = queryClient.getQueryData<Block[]>(queryKey);
+    if (previous) {
+      const next = reorderFn(previous);
+      if (next) queryClient.setQueryData(queryKey, next);
+    }
+    moveBlock.mutate({ blockId, data: payload }, {
+      // Don't invalidate on success — the optimistic cache is already correct
+      // and a refetch can race with rapid follow-up moves and cause flicker.
+      onSuccess: () => { scheduleHealthRerun(); },
+      onError: (err: unknown) => {
+        if (previous) queryClient.setQueryData(queryKey, previous);
+        // Refetch from server to recover from a divergent state.
+        queryClient.invalidateQueries({ queryKey });
+        toast({ title: "Reorder failed", description: err instanceof Error ? err.message : "Could not move block", variant: "destructive" });
+      },
+    });
+  }, [queryClient, moveBlock, scheduleHealthRerun, toast]);
+
   const handleMoveBlock = useCallback((blockId: string, direction: "up" | "down") => {
-    moveBlock.mutate({ blockId, data: { direction } }, { onSuccess: () => { invalidateBlocks(); scheduleHealthRerun(); } });
-  }, [moveBlock, invalidateBlocks, scheduleHealthRerun]);
+    if (!selectedPageId) return;
+    void applyOptimisticMove(selectedPageId, blockId, { direction }, (current) => {
+      const idx = current.findIndex(b => b.id === blockId);
+      const swapWith = direction === "up" ? idx - 1 : idx + 1;
+      if (idx < 0 || swapWith < 0 || swapWith >= current.length) return null;
+      const next = current.slice();
+      [next[idx], next[swapWith]] = [next[swapWith], next[idx]];
+      return next;
+    });
+  }, [selectedPageId, applyOptimisticMove]);
+
+  // Drag-and-drop sensors: pointer (mouse), keyboard (Tab → Space → arrow keys),
+  // touch with a long-press activation so a tap doesn't accidentally pick up a block.
+  const sensors = useSensors(
+    useSensor(PointerSensor, { activationConstraint: { distance: 5 } }),
+    useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
+    useSensor(TouchSensor, { activationConstraint: { delay: 250, tolerance: 8 } }),
+  );
+
+  const handleDragEnd = useCallback((event: DragEndEvent) => {
+    if (!selectedPageId) return;
+    const { active, over } = event;
+    if (!over || active.id === over.id) return;
+    const current = queryClient.getQueryData<Block[]>(getListBlocksQueryKey(selectedPageId));
+    if (!current) return;
+    const fromIdx = current.findIndex(b => b.id === active.id);
+    const toIdx = current.findIndex(b => b.id === over.id);
+    if (fromIdx === -1 || toIdx === -1 || fromIdx === toIdx) return;
+    void applyOptimisticMove(selectedPageId, String(active.id), { targetIndex: toIdx }, (currentBlocks) => {
+      const from = currentBlocks.findIndex(b => b.id === active.id);
+      if (from === -1) return null;
+      const next = currentBlocks.slice();
+      const [moved] = next.splice(from, 1);
+      next.splice(Math.min(toIdx, next.length), 0, moved);
+      return next;
+    });
+  }, [selectedPageId, queryClient, applyOptimisticMove]);
 
   const handleAddBlock = useCallback((type: BlockType, sortOrder: number) => {
     if (!selectedPageId) return;
@@ -638,21 +710,23 @@ export default function Editor() {
                       </div>
                     </div>
                   ) : (
-                    <>
-                      {blocks.map((block: Block, index: number) => (
-                        <div key={block.id}>
-                          <EditorBlock
-                            block={block}
-                            index={index}
-                            total={blocks.length}
-                            onUpdate={handleUpdateBlock}
-                            onDelete={handleDeleteBlock}
-                            onMove={handleMoveBlock}
-                          />
-                          <AddBlockRow onAdd={(type) => handleAddBlock(type, index + 1)} />
-                        </div>
-                      ))}
-                    </>
+                    <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={handleDragEnd}>
+                      <SortableContext items={blocks.map((b: Block) => b.id)} strategy={verticalListSortingStrategy}>
+                        {blocks.map((block: Block, index: number) => (
+                          <div key={block.id}>
+                            <EditorBlock
+                              block={block}
+                              index={index}
+                              total={blocks.length}
+                              onUpdate={handleUpdateBlock}
+                              onDelete={handleDeleteBlock}
+                              onMove={handleMoveBlock}
+                            />
+                            <AddBlockRow onAdd={(type) => handleAddBlock(type, index + 1)} />
+                          </div>
+                        ))}
+                      </SortableContext>
+                    </DndContext>
                   )}
                 </div>
               )}

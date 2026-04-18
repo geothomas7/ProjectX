@@ -338,8 +338,16 @@ export const MoveBlockRequestDirection = {
   down: "down",
 } as const;
 
+/**
+ * Reorder a block. Provide either `direction` for an adjacent swap or `targetIndex` for an arbitrary repositioning within the same page.
+ */
 export interface MoveBlockRequest {
-  direction: MoveBlockRequestDirection;
+  direction?: MoveBlockRequestDirection;
+  /**
+   * Zero-based destination position for the block within its page. Mutually exclusive with `direction`.
+   * @minimum 0
+   */
+  targetIndex?: number;
 }
 
 export type CourseMessageRole =
