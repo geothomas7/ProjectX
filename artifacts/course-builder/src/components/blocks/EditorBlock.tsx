@@ -1,6 +1,7 @@
 import { useState, useCallback, useRef } from "react";
 import { useSortable } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
+import { useDndContext } from "@dnd-kit/core";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
@@ -297,7 +298,29 @@ export function EditorBlock({ block, index, total, onUpdate, onDelete, onMove }:
     transform,
     transition,
     isDragging,
+    isOver,
+    over,
+    active,
   } = useSortable({ id: block.id });
+
+  // Determine where to draw the drop indicator. When another block is being
+  // dragged over this one, render a horizontal line at the edge that
+  // corresponds to the insertion point. We compare the active block's
+  // current position in the list to ours: if it's currently above us the
+  // line goes below (it will land after us), otherwise above.
+  const dnd = useDndContext();
+  let indicator: "top" | "bottom" | null = null;
+  if (isOver && active && over && active.id !== block.id) {
+    const items = (dnd.active?.data.current?.sortable?.items as string[] | undefined)
+      ?? (over.data.current?.sortable?.items as string[] | undefined);
+    if (items) {
+      const activeIdx = items.indexOf(String(active.id));
+      const overIdx = items.indexOf(block.id);
+      indicator = activeIdx < overIdx ? "bottom" : "top";
+    } else {
+      indicator = "top";
+    }
+  }
 
   const style: React.CSSProperties = {
     transform: CSS.Transform.toString(transform),
@@ -340,6 +363,22 @@ export function EditorBlock({ block, index, total, onUpdate, onDelete, onMove }:
         isDragging ? "border-primary bg-primary/5 shadow-lg" : "border-transparent hover:border-border/60"
       }`}
     >
+      {/* Drop indicator — horizontal line at the insertion point */}
+      {indicator === "top" && (
+        <div
+          aria-hidden="true"
+          data-testid={`drop-indicator-top-${block.id}`}
+          className="absolute left-2 right-2 -top-0.5 h-1 rounded-full bg-primary shadow-[0_0_0_2px_rgba(255,255,255,0.6)] pointer-events-none"
+        />
+      )}
+      {indicator === "bottom" && (
+        <div
+          aria-hidden="true"
+          data-testid={`drop-indicator-bottom-${block.id}`}
+          className="absolute left-2 right-2 -bottom-0.5 h-1 rounded-full bg-primary shadow-[0_0_0_2px_rgba(255,255,255,0.6)] pointer-events-none"
+        />
+      )}
+
       {/* Hover Toolbar */}
       <div className="absolute -right-2 top-3 opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition-opacity flex flex-col gap-0.5 bg-card shadow-md border rounded-lg p-1 z-10">
         <Button
