@@ -1,7 +1,12 @@
-import Anthropic from "@anthropic-ai/sdk";
 import { logger } from "./logger";
+import { runTask } from "./aiGateway";
 
-const client = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY });
+/**
+ * Course-builder AI calls. Every call here is a thin wrapper that
+ * builds the prompt and parses the response — the actual model call,
+ * routing, metering, and usage logging live in aiGateway.ts. To switch
+ * a task to a different model, edit aiRouter.ts (no changes needed here).
+ */
 
 const PLANNING_PROMPT = `You are an expert instructional designer. The user wants to create a workplace training course.
 
@@ -119,38 +124,12 @@ Return ONLY valid JSON:
   "warningCount": 2,
   "failureCount": 0,
   "checks": [
-    {
-      "name": "Learning Outcome Coverage",
-      "status": "pass|warning|fail",
-      "details": "Each outcome is covered in at least one module.",
-      "items": []
-    },
-    {
-      "name": "Assessment Quality",
-      "status": "pass|warning|fail",
-      "details": "Quiz questions test material covered in the course."
-    },
-    {
-      "name": "Content Completeness",
-      "status": "pass|warning|fail",
-      "details": "All pages have substantive content."
-    },
-    {
-      "name": "Reading Level",
-      "status": "pass|warning|fail",
-      "details": "Estimated reading level is appropriate.",
-      "score": "Grade 8"
-    },
-    {
-      "name": "Accessibility",
-      "status": "pass|warning|fail",
-      "details": "All images have alt text."
-    },
-    {
-      "name": "Estimated Completion Time",
-      "status": "pass|warning|fail",
-      "details": "..."
-    }
+    { "name": "Learning Outcome Coverage", "status": "pass|warning|fail", "details": "..." },
+    { "name": "Assessment Quality", "status": "pass|warning|fail", "details": "..." },
+    { "name": "Content Completeness", "status": "pass|warning|fail", "details": "..." },
+    { "name": "Reading Level", "status": "pass|warning|fail", "details": "...", "score": "Grade 8" },
+    { "name": "Accessibility", "status": "pass|warning|fail", "details": "..." },
+    { "name": "Estimated Completion Time", "status": "pass|warning|fail", "details": "..." }
   ],
   "estimated_duration_minutes": 22,
   "overall_status": "ready|needs_attention|critical_issues",
@@ -161,9 +140,19 @@ Guidelines:
 - score: integer 0-100. Start at 100, subtract 5 per warning and 15 per failure.
 - Use the COURSE BRIEF for audience persona, brand voice, and prior decisions.`;
 
+const REWRITE_BLOCK_PROMPT = `You are a copy editor improving a single course content block.
+You'll receive a block (type + content JSON) and an INSTRUCTION from the author.
+Apply the instruction and return ONLY a JSON object with the SAME shape as the input "content" — no commentary, no wrapping, no markdown fences. Preserve the block type's structure (e.g. text blocks keep "html"; callouts keep variant/title/body; quizzes keep question/options/explanation).`;
+
 function briefSystemPrefix(brief: Record<string, unknown> | null | undefined): string {
   if (!brief || Object.keys(brief).length === 0) return "";
   return `\n\nPERSISTENT COURSE BRIEF (the course's memory across sessions — honour these decisions, persona, and voice in every output):\n${JSON.stringify(brief, null, 2)}\n`;
+}
+
+function extractJson(text: string): unknown {
+  const jsonMatch = text.match(/\{[\s\S]*\}/);
+  if (!jsonMatch) throw new Error("Failed to parse JSON from model response");
+  return JSON.parse(jsonMatch[0]);
 }
 
 export interface CoursePlanResult {
@@ -184,34 +173,36 @@ export interface CoursePlanResult {
 export async function generateCoursePlan(opts: {
   prompt: string;
   brief?: Record<string, unknown>;
+  userId: string;
+  courseId?: string;
 }): Promise<CoursePlanResult> {
   const userMsg = `Create a course plan for this freeform prompt: "${opts.prompt}"\n\nInfer audience level, course length, and style from the prompt itself.`;
 
-  const response = await client.messages.create({
-    model: "claude-sonnet-4-5",
-    max_tokens: 4096,
-    system: PLANNING_PROMPT + briefSystemPrefix(opts.brief),
-    messages: [{ role: "user", content: userMsg }],
+  const result = await runTask({
+    taskType: "course.plan",
+    userId: opts.userId,
+    courseId: opts.courseId,
+    input: {
+      system: PLANNING_PROMPT + briefSystemPrefix(opts.brief),
+      user: userMsg,
+      maxTokens: 4096,
+    },
   });
 
-  const text = response.content[0].type === "text" ? response.content[0].text : "";
-  const jsonMatch = text.match(/\{[\s\S]*\}/);
-  if (!jsonMatch) throw new Error("Failed to parse course plan from Claude");
-  const parsed = JSON.parse(jsonMatch[0]);
-
+  const parsed = extractJson(result.text) as Record<string, unknown>;
   return {
-    title: parsed.title,
-    description: parsed.description,
-    audience: parsed.audience || { role: "", level: parsed.inferred_audience_level || "beginner", context: "" },
-    estimatedDurationMinutes: parsed.estimated_duration_minutes || 25,
-    learningOutcomes: parsed.learning_outcomes || [],
-    modules: parsed.modules || [],
-    assessment: parsed.assessment || { title: "Final Assessment", question_count: 10, pass_threshold: 80, description: "" },
-    recommendedTone: parsed.recommended_tone || "professional",
-    inferredAudienceLevel: parsed.inferred_audience_level || "beginner",
-    inferredCourseLength: parsed.inferred_course_length || "standard",
-    inferredStyle: parsed.inferred_style || "Conversational",
-    clarifyingQuestion: parsed.clarifying_question ?? null,
+    title: parsed.title as string,
+    description: parsed.description as string,
+    audience: (parsed.audience as { role: string; level: string; context: string }) || { role: "", level: (parsed.inferred_audience_level as string) || "beginner", context: "" },
+    estimatedDurationMinutes: (parsed.estimated_duration_minutes as number) || 25,
+    learningOutcomes: (parsed.learning_outcomes as string[]) || [],
+    modules: (parsed.modules as CoursePlanResult["modules"]) || [],
+    assessment: (parsed.assessment as CoursePlanResult["assessment"]) || { title: "Final Assessment", question_count: 10, pass_threshold: 80, description: "" },
+    recommendedTone: (parsed.recommended_tone as string) || "professional",
+    inferredAudienceLevel: (parsed.inferred_audience_level as string) || "beginner",
+    inferredCourseLength: (parsed.inferred_course_length as string) || "standard",
+    inferredStyle: (parsed.inferred_style as string) || "Conversational",
+    clarifyingQuestion: (parsed.clarifying_question as string) ?? null,
   };
 }
 
@@ -231,6 +222,8 @@ export async function generateModuleContent(opts: {
   outcomes: string[];
   audienceLevel: string;
   tone: string;
+  userId: string;
+  courseId?: string;
 }): Promise<ModuleGenerationResult> {
   const userMsg = `MODULE TO GENERATE:
 Title: ${opts.module.title}
@@ -241,23 +234,27 @@ Write at a ${opts.audienceLevel} reading level.
 Use a ${opts.tone} tone.
 Content should directly support these learning outcomes: ${opts.outcomes.join("; ")}`;
 
-  const response = await client.messages.create({
-    model: "claude-sonnet-4-5",
-    max_tokens: 8192,
-    system: GENERATION_PROMPT + briefSystemPrefix(opts.courseBrief),
-    messages: [{ role: "user", content: userMsg }],
+  const result = await runTask({
+    taskType: "course.module",
+    userId: opts.userId,
+    courseId: opts.courseId,
+    input: {
+      system: GENERATION_PROMPT + briefSystemPrefix(opts.courseBrief),
+      user: userMsg,
+      maxTokens: 8192,
+    },
   });
 
-  const text = response.content[0].type === "text" ? response.content[0].text : "";
-  const jsonMatch = text.match(/\{[\s\S]*\}/);
-  if (!jsonMatch) {
-    logger.error({ text }, "Failed to parse module content from Claude");
-    throw new Error("Failed to parse module content from Claude");
+  let parsed: Record<string, unknown>;
+  try {
+    parsed = extractJson(result.text) as Record<string, unknown>;
+  } catch (err) {
+    logger.error({ text: result.text }, "Failed to parse module content");
+    throw err;
   }
-  const parsed = JSON.parse(jsonMatch[0]);
   return {
-    pages: parsed.pages || [],
-    clarifyingQuestion: parsed.clarifying_question ?? null,
+    pages: (parsed.pages as GeneratedPage[]) || [],
+    clarifyingQuestion: (parsed.clarifying_question as string) ?? null,
   };
 }
 
@@ -282,33 +279,34 @@ export async function refineCoursePlan(opts: {
   };
   message: string;
   thread: { role: string; content: string }[];
+  userId: string;
+  courseId?: string;
 }): Promise<RefinedPlan> {
   const threadStr = opts.thread.length
     ? `PRIOR THREAD:\n${opts.thread.map(m => `${m.role.toUpperCase()}: ${m.content}`).join("\n")}\n\n`
     : "";
-
   const userMsg = `${threadStr}CURRENT PLAN:\n${JSON.stringify(opts.currentPlan, null, 2)}\n\nUSER MESSAGE: ${opts.message}`;
 
-  const response = await client.messages.create({
-    model: "claude-sonnet-4-5",
-    max_tokens: 4096,
-    system: REFINE_PLAN_PROMPT + briefSystemPrefix(opts.courseBrief),
-    messages: [{ role: "user", content: userMsg }],
+  const result = await runTask({
+    taskType: "course.refine",
+    userId: opts.userId,
+    courseId: opts.courseId,
+    input: {
+      system: REFINE_PLAN_PROMPT + briefSystemPrefix(opts.courseBrief),
+      user: userMsg,
+      maxTokens: 4096,
+    },
   });
 
-  const text = response.content[0].type === "text" ? response.content[0].text : "";
-  const jsonMatch = text.match(/\{[\s\S]*\}/);
-  if (!jsonMatch) throw new Error("Failed to parse refined plan from Claude");
-  const parsed = JSON.parse(jsonMatch[0]);
-
+  const parsed = extractJson(result.text) as Record<string, unknown>;
   return {
-    title: parsed.title || opts.currentPlan.title,
-    description: parsed.description || opts.currentPlan.description,
-    learningOutcomes: parsed.learning_outcomes || opts.currentPlan.learningOutcomes,
-    modules: parsed.modules || opts.currentPlan.modules,
-    recommendedTone: parsed.recommended_tone || opts.currentPlan.recommendedTone,
-    assistantMessage: parsed.assistant_message || "Plan updated.",
-    clarifyingQuestion: parsed.clarifying_question ?? null,
+    title: (parsed.title as string) || opts.currentPlan.title,
+    description: (parsed.description as string) || opts.currentPlan.description,
+    learningOutcomes: (parsed.learning_outcomes as string[]) || opts.currentPlan.learningOutcomes,
+    modules: (parsed.modules as RefinedPlan["modules"]) || opts.currentPlan.modules,
+    recommendedTone: (parsed.recommended_tone as string) || opts.currentPlan.recommendedTone,
+    assistantMessage: (parsed.assistant_message as string) || "Plan updated.",
+    clarifyingQuestion: (parsed.clarifying_question as string) ?? null,
   };
 }
 
@@ -316,19 +314,49 @@ export async function generateQualityReview(opts: {
   courseBrief: Record<string, unknown>;
   outcomes: string[];
   content: unknown[];
+  userId: string;
+  courseId?: string;
 }): Promise<Record<string, unknown>> {
   const userMsg = `LEARNING OUTCOMES: ${opts.outcomes.join("; ")}
 FULL COURSE CONTENT: ${JSON.stringify(opts.content).slice(0, 10000)}`;
 
-  const response = await client.messages.create({
-    model: "claude-sonnet-4-5",
-    max_tokens: 4096,
-    system: REVIEW_PROMPT + briefSystemPrefix(opts.courseBrief),
-    messages: [{ role: "user", content: userMsg }],
+  const result = await runTask({
+    taskType: "course.review",
+    userId: opts.userId,
+    courseId: opts.courseId,
+    input: {
+      system: REVIEW_PROMPT + briefSystemPrefix(opts.courseBrief),
+      user: userMsg,
+      maxTokens: 4096,
+    },
   });
 
-  const text = response.content[0].type === "text" ? response.content[0].text : "";
-  const jsonMatch = text.match(/\{[\s\S]*\}/);
-  if (!jsonMatch) throw new Error("Failed to parse quality review from Claude");
-  return JSON.parse(jsonMatch[0]);
+  return extractJson(result.text) as Record<string, unknown>;
+}
+
+/** Routes to the small/cheap model. Used by POST /api/blocks/:id/rewrite. */
+export async function rewriteBlock(opts: {
+  block: { type: string; content: Record<string, unknown> };
+  instruction: string;
+  userId: string;
+  courseId?: string;
+}): Promise<Record<string, unknown>> {
+  const userMsg = `BLOCK TYPE: ${opts.block.type}
+CURRENT CONTENT JSON:
+${JSON.stringify(opts.block.content, null, 2)}
+
+INSTRUCTION: ${opts.instruction}`;
+
+  const result = await runTask({
+    taskType: "block.rewrite",
+    userId: opts.userId,
+    courseId: opts.courseId,
+    input: {
+      system: REWRITE_BLOCK_PROMPT,
+      user: userMsg,
+      maxTokens: 1024,
+    },
+  });
+
+  return extractJson(result.text) as Record<string, unknown>;
 }

@@ -3,6 +3,8 @@ import { db, blocksTable, pagesTable, modulesTable, coursesTable } from "@worksp
 import { eq, and, asc, gte, gt, lt, sql } from "drizzle-orm";
 import { requireAuth } from "../../lib/auth";
 import { scheduleSnapshot } from "../../lib/snapshot";
+import { rewriteBlock } from "../../lib/claude";
+import { enforceAiQuota } from "../../lib/billing";
 
 const router: IRouter = Router();
 type AuthReq = typeof import("express").request & { userId: string };
@@ -127,6 +129,44 @@ router.post("/blocks/:blockId/move", requireAuth, async (req, res): Promise<void
   }
   if (access.courseId) scheduleSnapshot({ courseId: access.courseId, userId, label: "Block reordered" });
   res.json({ ok: true });
+});
+
+/**
+ * AI rewrite for a single block. Routed to the cheap/small model via the
+ * gateway (see TASK_TYPE_RULES["block.rewrite"]). The model returns a new
+ * `content` JSON object with the same shape as the existing block.
+ */
+router.post("/blocks/:blockId/rewrite", requireAuth, enforceAiQuota, async (req, res): Promise<void> => {
+  const userId = (req as unknown as AuthReq).userId;
+  const blockId = Array.isArray(req.params.blockId) ? req.params.blockId[0] : req.params.blockId;
+  const [block] = await db.select().from(blocksTable).where(eq(blocksTable.id, blockId));
+  if (!block) {
+    res.status(404).json({ error: "Block not found" });
+    return;
+  }
+  const access = await verifyPageAccess(userId, block.pageId);
+  if (!access.ok) {
+    res.status(403).json({ error: "Forbidden" });
+    return;
+  }
+  const { instruction } = req.body;
+  if (!instruction || typeof instruction !== "string") {
+    res.status(400).json({ error: "instruction is required" });
+    return;
+  }
+  try {
+    const newContent = await rewriteBlock({
+      block: { type: block.type, content: block.content as Record<string, unknown> },
+      instruction,
+      userId,
+      courseId: access.courseId,
+    });
+    const [updated] = await db.update(blocksTable).set({ content: newContent }).where(eq(blocksTable.id, blockId)).returning();
+    if (access.courseId) scheduleSnapshot({ courseId: access.courseId, userId, label: "Block rewritten by AI" });
+    res.json({ id: updated.id, pageId: updated.pageId, type: updated.type, content: updated.content, sortOrder: updated.sortOrder, createdAt: updated.createdAt, updatedAt: updated.updatedAt });
+  } catch (err) {
+    res.status(502).json({ error: err instanceof Error ? err.message : "AI rewrite failed" });
+  }
 });
 
 export default router;

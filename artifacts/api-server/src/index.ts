@@ -2,6 +2,7 @@ import app from "./app";
 import { logger } from "./lib/logger";
 import { getStripeSync } from "./lib/stripeClient";
 import { runMigrations } from "stripe-replit-sync";
+import { seedRoutingExamples } from "./lib/seedRoutingExamples";
 
 const rawPort = process.env["PORT"];
 
@@ -58,6 +59,7 @@ async function initStripe(): Promise<void> {
 }
 
 await initStripe();
+void seedRoutingExamples();
 
 app.listen(port, (err) => {
   if (err) {

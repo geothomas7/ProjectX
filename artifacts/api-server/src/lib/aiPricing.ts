@@ -1,0 +1,51 @@
+/**
+ * Provider/model price table — input + output USD per 1M tokens.
+ * Cost is computed locally from these numbers; we never trust provider
+ * cost headers (some providers don't return them, others can change).
+ *
+ * To change which model a task uses, edit the routing rules in aiRouter.ts.
+ * To add a new model, add a row here AND a `callProvider` branch in aiGateway.ts.
+ */
+export interface ModelPrice {
+  provider: string;
+  modelId: string;
+  inputPer1M: number;
+  outputPer1M: number;
+}
+
+export const MODEL_PRICES: Record<string, ModelPrice> = {
+  "claude-sonnet-4-5": {
+    provider: "anthropic",
+    modelId: "claude-sonnet-4-5",
+    inputPer1M: 3.0,
+    outputPer1M: 15.0,
+  },
+  "claude-haiku-4-5": {
+    provider: "anthropic",
+    modelId: "claude-haiku-4-5",
+    inputPer1M: 1.0,
+    outputPer1M: 5.0,
+  },
+  "local-hash-256": {
+    provider: "local-hash",
+    modelId: "local-hash-256",
+    inputPer1M: 0,
+    outputPer1M: 0,
+  },
+};
+
+export function priceOf(modelId: string): ModelPrice {
+  const p = MODEL_PRICES[modelId];
+  if (!p) {
+    return { provider: "unknown", modelId, inputPer1M: 0, outputPer1M: 0 };
+  }
+  return p;
+}
+
+export function computeCostUsd(modelId: string, inputTokens: number, outputTokens: number): number {
+  const p = priceOf(modelId);
+  return (
+    (inputTokens / 1_000_000) * p.inputPer1M +
+    (outputTokens / 1_000_000) * p.outputPer1M
+  );
+}

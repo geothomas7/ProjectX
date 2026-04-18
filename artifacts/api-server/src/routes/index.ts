@@ -6,6 +6,7 @@ import modulesRouter from "./modules";
 import pagesRouter from "./pages";
 import blocksRouter from "./blocks";
 import billingRouter from "./billing";
+import adminRouter from "./admin";
 
 const router: IRouter = Router();
 
@@ -16,5 +17,6 @@ router.use(modulesRouter);
 router.use(pagesRouter);
 router.use(blocksRouter);
 router.use(billingRouter);
+router.use(adminRouter);
 
 export default router;
