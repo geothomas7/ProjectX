@@ -1,0 +1,8 @@
+uploads = []
+generated = []
+
+[[outputs]]
+id = "4Gn9YxZ5x8ybtz5e_tnau"
+uri = "file://PROJECT_OVERVIEW.md"
+type = "text"
+title = "CourseAI — Full Project Overview"
