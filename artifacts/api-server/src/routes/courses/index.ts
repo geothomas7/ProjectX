@@ -44,8 +44,8 @@ router.post("/courses", requireAuth, enforceCourseQuota, enforceAiQuota, async (
   }
 
   const [user] = await db.select().from(usersTable).where(eq(usersTable.id, userId));
-  await recordAiUsage(userId, "generate");
   const plan = await generateCoursePlan({ prompt, brief: user?.orgName ? { orgName: user.orgName } : undefined, userId });
+  await recordAiUsage(userId, "generate");
 
   const courseBrief = {
     prompt,
@@ -218,7 +218,6 @@ router.post("/courses/:id/generate", requireAuth, enforceAiQuota, async (req, re
   const { tone } = req.body;
 
   await db.update(coursesTable).set({ status: "generating" }).where(eq(coursesTable.id, id));
-  await recordAiUsage(userId, "generate");
 
   const modules = await db.select().from(modulesTable).where(eq(modulesTable.courseId, id)).orderBy(asc(modulesTable.sortOrder));
 
@@ -296,8 +295,8 @@ router.post("/courses/:id/review", requireAuth, enforceAiQuota, async (req, res)
   }
   const brief = course.courseBrief as Record<string, unknown>;
   const outcomes = (brief.learningOutcomes as string[]) || [];
-  await recordAiUsage(userId, "review");
   const report = await generateQualityReview({ courseBrief: brief, outcomes, content: allContent, userId, courseId: id });
+  await recordAiUsage(userId, "review");
   res.json(report);
 });
 
@@ -483,8 +482,8 @@ router.post("/courses/:id/health", requireAuth, enforceAiQuota, async (req, res)
   }
   const brief = course.courseBrief as Record<string, unknown>;
   const outcomes = (brief.learningOutcomes as string[]) || [];
-  await recordAiUsage(userId, "health");
   const report = await generateQualityReview({ courseBrief: brief, outcomes, content: allContent, userId, courseId: id });
+  await recordAiUsage(userId, "health");
   const health = {
     score: (report.score as number) ?? 0,
     warningCount: (report.warningCount as number) ?? 0,

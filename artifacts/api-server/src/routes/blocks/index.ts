@@ -155,7 +155,6 @@ router.post("/blocks/:blockId/rewrite", requireAuth, enforceAiQuota, async (req,
     return;
   }
   try {
-    await recordAiUsage(userId, "generate");
     const newContent = await rewriteBlock({
       block: { type: block.type, content: block.content as Record<string, unknown> },
       instruction,
@@ -163,6 +162,7 @@ router.post("/blocks/:blockId/rewrite", requireAuth, enforceAiQuota, async (req,
       courseId: access.courseId,
     });
     const [updated] = await db.update(blocksTable).set({ content: newContent }).where(eq(blocksTable.id, blockId)).returning();
+    await recordAiUsage(userId, "generate");
     if (access.courseId) scheduleSnapshot({ courseId: access.courseId, userId, label: "Block rewritten by AI" });
     res.json({ id: updated.id, pageId: updated.pageId, type: updated.type, content: updated.content, sortOrder: updated.sortOrder, createdAt: updated.createdAt, updatedAt: updated.updatedAt });
   } catch (err) {
