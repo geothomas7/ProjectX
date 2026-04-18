@@ -58,6 +58,31 @@ export async function seedRoutingExamples(): Promise<void> {
       CREATE UNIQUE INDEX IF NOT EXISTS routing_examples_task_prompt_uniq
         ON routing_examples (task_type, example_prompt)
     `);
+    // Bootstrap ai_usage_events expanded columns (gateway metering).
+    // Idempotent — safe on fresh and legacy databases.
+    await db.execute(sql`
+      ALTER TABLE ai_usage_events
+        ADD COLUMN IF NOT EXISTS course_id uuid,
+        ADD COLUMN IF NOT EXISTS task_type text,
+        ADD COLUMN IF NOT EXISTS route text,
+        ADD COLUMN IF NOT EXISTS provider text,
+        ADD COLUMN IF NOT EXISTS model_id text,
+        ADD COLUMN IF NOT EXISTS input_tokens integer,
+        ADD COLUMN IF NOT EXISTS output_tokens integer,
+        ADD COLUMN IF NOT EXISTS cost_usd double precision,
+        ADD COLUMN IF NOT EXISTS latency_ms integer,
+        ADD COLUMN IF NOT EXISTS status text,
+        ADD COLUMN IF NOT EXISTS error_code text
+    `);
+    await db.execute(sql`ALTER TABLE ai_usage_events ALTER COLUMN kind DROP NOT NULL`);
+    await db.execute(sql`
+      CREATE INDEX IF NOT EXISTS ai_usage_events_task_type_created_at_idx
+        ON ai_usage_events (task_type, created_at)
+    `);
+    await db.execute(sql`
+      CREATE INDEX IF NOT EXISTS ai_usage_events_user_id_created_at_idx
+        ON ai_usage_events (user_id, created_at)
+    `);
     const existing = await db.execute<{ task_type: string; example_prompt: string }>(
       sql`SELECT task_type, example_prompt FROM routing_examples`,
     );
