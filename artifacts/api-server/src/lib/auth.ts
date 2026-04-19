@@ -2,6 +2,7 @@ import type { Request, Response, NextFunction } from "express";
 import { getAuth, clerkClient } from "@clerk/express";
 import { db, usersTable } from "@workspace/db";
 import { eq, sql } from "drizzle-orm";
+import { maybeSeedTestAccount } from "./seedTestAccount";
 
 /**
  * requireAuth — Clerk-backed session guard.
@@ -101,6 +102,9 @@ export async function requireAuth(
       }
 
       user = upserted;
+
+      // Fire-and-forget: seed a demo course for test accounts on first login.
+      maybeSeedTestAccount(user.id, email).catch(() => undefined);
     }
 
     (req as Request & { userId: string; userEmail: string }).userId = user.id;
