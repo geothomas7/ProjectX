@@ -5,6 +5,7 @@ import { requireAuth } from "../../lib/auth";
 import { generateCoursePlan, generateModuleContent, generateQualityReview, refineCoursePlan } from "../../lib/claude";
 import { buildScormPackage } from "../../lib/scorm";
 import { snapshotCourse, restoreCourseSnapshot } from "../../lib/snapshot";
+import { publishGenerationEvent, subscribeToGenerationEvents } from "../../lib/generationEvents";
 import {
   enforceAiQuota,
   enforceCourseQuota,
@@ -236,6 +237,7 @@ router.post("/courses/:id/generate", requireAuth, enforceAiQuota, async (req, re
     for (const mod of modules) {
       try {
         await db.update(modulesTable).set({ status: "generating" }).where(eq(modulesTable.id, mod.id));
+        publishGenerationEvent(id, { type: "module-update", moduleId: mod.id, status: "generating" });
         const pages = await db.select().from(pagesTable).where(eq(pagesTable.moduleId, mod.id)).orderBy(asc(pagesTable.sortOrder));
         const result = await generateModuleContent({
           courseBrief: brief,
@@ -250,6 +252,7 @@ router.post("/courses/:id/generate", requireAuth, enforceAiQuota, async (req, re
         if (result.clarifyingQuestion) {
           await db.update(coursesTable).set({ pendingClarifyingQuestion: result.clarifyingQuestion }).where(eq(coursesTable.id, id));
           await db.insert(courseMessagesTable).values({ courseId: id, role: "assistant", content: result.clarifyingQuestion, kind: "clarifying_question" });
+          publishGenerationEvent(id, { type: "clarifying-question", question: result.clarifyingQuestion });
         }
 
         for (const genPage of generatedPages) {
@@ -267,12 +270,54 @@ router.post("/courses/:id/generate", requireAuth, enforceAiQuota, async (req, re
         }
 
         await db.update(modulesTable).set({ status: "ready" }).where(eq(modulesTable.id, mod.id));
+        publishGenerationEvent(id, { type: "module-update", moduleId: mod.id, status: "ready" });
       } catch (err) {
         await db.update(modulesTable).set({ status: "queued" }).where(eq(modulesTable.id, mod.id));
+        publishGenerationEvent(id, { type: "module-update", moduleId: mod.id, status: "queued" });
       }
     }
     await db.update(coursesTable).set({ status: "review" }).where(eq(coursesTable.id, id));
     await snapshotCourse({ courseId: id, userId, label: "Modules generated" });
+    publishGenerationEvent(id, { type: "complete" });
+  });
+});
+
+// SSE: stream live generation progress (per-module status + clarifying questions)
+router.get("/courses/:id/generate-events", requireAuth, async (req, res): Promise<void> => {
+  const userId = (req as unknown as AuthReq).userId;
+  const id = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
+  const [course] = await db
+    .select()
+    .from(coursesTable)
+    .where(and(eq(coursesTable.id, id), eq(coursesTable.userId, userId)));
+  if (!course) {
+    res.status(404).json({ error: "Course not found" });
+    return;
+  }
+
+  const unsubscribe = subscribeToGenerationEvents(id, res);
+
+  // Send initial snapshot so the client doesn't need to also call the modules endpoint.
+  const initialModules = await db
+    .select({ id: modulesTable.id, status: modulesTable.status, title: modulesTable.title })
+    .from(modulesTable)
+    .where(eq(modulesTable.courseId, id))
+    .orderBy(asc(modulesTable.sortOrder));
+  res.write(
+    `data: ${JSON.stringify({
+      type: "snapshot",
+      modules: initialModules,
+      pendingClarifyingQuestion: course.pendingClarifyingQuestion,
+    })}\n\n`,
+  );
+
+  req.on("close", () => {
+    unsubscribe();
+    try {
+      res.end();
+    } catch {
+      // ignore
+    }
   });
 });
 

@@ -1,3 +1,4 @@
+import { useEffect, useRef, useState } from "react";
 import { useLocation, useParams } from "wouter";
 import { useGetCourse, useListModules } from "@workspace/api-client-react";
 import { Button } from "@/components/ui/button";
@@ -6,20 +7,67 @@ import { Badge } from "@/components/ui/badge";
 import { CheckCircle2, CircleDashed, Loader2, ArrowRight, AlertTriangle } from "lucide-react";
 import { useDocumentTitle } from "@/hooks/use-document-title";
 
+const apiBase = import.meta.env.BASE_URL.replace(/\/$/, "");
+
 export default function Generate() {
   const params = useParams();
   const id = params.id!;
   const [, setLocation] = useLocation();
 
-  const { data: course } = useGetCourse(id);
+  const { data: course, refetch: refetchCourse } = useGetCourse(id, {
+    query: { refetchInterval: 10000 } as never,
+  });
   useDocumentTitle(course ? `${course.title} · Generating` : "Generating");
 
-  // Poll every 3 seconds
+  // Polling acts as a fallback; SSE pushes faster updates and triggers refetches.
   const { data: modules = [], isLoading, isError, refetch } = useListModules(id, {
-    query: { refetchInterval: 3000 } as never,
+    query: { refetchInterval: 10000 } as never,
   });
 
-  const isAllDone = modules.length > 0 && modules.every(m => m.status === 'ready' || m.status === 'edited');
+  // Live status overrides applied from SSE — merged on top of polled module list.
+  const [liveStatus, setLiveStatus] = useState<Record<string, string>>({});
+  const sseRef = useRef<EventSource | null>(null);
+
+  useEffect(() => {
+    if (!id) return;
+    const url = `${apiBase}/api/courses/${id}/generate-events`;
+    const es = new EventSource(url, { withCredentials: true });
+    sseRef.current = es;
+    es.onmessage = (evt) => {
+      try {
+        const data = JSON.parse(evt.data);
+        if (data.type === "module-update" && data.moduleId) {
+          setLiveStatus((s) => ({ ...s, [data.moduleId]: data.status }));
+        } else if (data.type === "snapshot" && Array.isArray(data.modules)) {
+          const next: Record<string, string> = {};
+          for (const m of data.modules) next[m.id] = m.status;
+          setLiveStatus(next);
+        } else if (data.type === "clarifying-question") {
+          refetchCourse();
+        } else if (data.type === "complete") {
+          refetch();
+          refetchCourse();
+        }
+      } catch {
+        // ignore malformed payloads
+      }
+    };
+    es.onerror = () => {
+      // Browser auto-reconnects; polling continues regardless.
+    };
+    return () => {
+      es.close();
+      sseRef.current = null;
+    };
+  }, [id, refetch, refetchCourse]);
+
+  // Merge live SSE status on top of polled module list.
+  const mergedModules = modules.map((m) => ({
+    ...m,
+    status: (m.id && liveStatus[m.id]) || m.status,
+  }));
+
+  const isAllDone = mergedModules.length > 0 && mergedModules.every(m => m.status === 'ready' || m.status === 'edited');
 
   const getStatusIcon = (status: string) => {
     switch (status) {
@@ -48,9 +96,9 @@ export default function Generate() {
   };
 
   const isWaiting = !!course?.pendingClarifyingQuestion;
-  const queuedModules = modules.filter(m => m.status === 'queued');
-  const generatingModules = modules.filter(m => m.status === 'generating');
-  const readyModules = modules.filter(m => m.status === 'ready' || m.status === 'edited');
+  const queuedModules = mergedModules.filter(m => m.status === 'queued');
+  const generatingModules = mergedModules.filter(m => m.status === 'generating');
+  const readyModules = mergedModules.filter(m => m.status === 'ready' || m.status === 'edited');
 
   return (
     <div className="min-h-screen bg-surface flex flex-col">
