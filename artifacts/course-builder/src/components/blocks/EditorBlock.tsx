@@ -9,6 +9,7 @@ import { Separator } from "@/components/ui/separator";
 import { ArrowUp, ArrowDown, Trash2, GripVertical, CheckSquare, PlayCircle, ChevronDown, ChevronUp, Video, Upload, Sparkles, Link as LinkIcon, Loader2, X } from "lucide-react";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Checkbox } from "@/components/ui/checkbox";
+import { Label } from "@/components/ui/label";
 import { useToast } from "@/hooks/use-toast";
 import type { Block, BlockType } from "@workspace/api-client-react";
 import {
@@ -629,7 +630,7 @@ export function EditorBlock({ block, index, total, courseId, onUpdate, onDelete,
       {block.type === "quiz" && <QuizEditor block={block} onUpdate={onUpdate} />}
       {block.type === "scenario" && <ScenarioEditor block={block} onUpdate={onUpdate} />}
       {block.type === "accordion" && <AccordionEditor block={block} onUpdate={onUpdate} />}
-      {block.type === "image" && <ImageEditor block={block} onUpdate={onUpdate} />}
+      {block.type === "image" && <ImageEditor block={block} onUpdate={onUpdate} courseId={courseId} />}
       {block.type === "video" && <VideoPlaceholder block={block} />}
       {block.type === "divider" && <Separator className="my-4" />}
     </div>
