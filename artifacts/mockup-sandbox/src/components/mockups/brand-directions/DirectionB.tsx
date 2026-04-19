@@ -12,6 +12,8 @@ export function DirectionB() {
     textMuted: "#57534E",
     textFaint: "#A8A29E",
     highlight: "#FFFBEB",
+    primaryText: "#7C4A00",
+    accentText: "#065F46",
   };
 
   const neutralRamp = [
@@ -130,10 +132,10 @@ export function DirectionB() {
         </div>
 
         <div style={{ marginTop: 12, display: "flex", gap: 12, flexWrap: "wrap" }}>
-          <ContrastBadge ratio="18.1:1" label="Dark text on bg" />
-          <ContrastBadge ratio="5.8:1" label="Amber on bg" />
-          <ContrastBadge ratio="7.2:1" label="Ember on bg" />
-          <ContrastBadge ratio="6.1:1" label="Sage on bg" />
+          <ContrastBadge ratio="16.6:1" label="Dark text on bg" />
+          <ContrastBadge ratio="7.0:1" label="Amber text † (7C4A00)" />
+          <ContrastBadge ratio="7.3:1" label="Sage text † (065F46)" />
+          <ContrastBadge ratio="3.0:1" label="Bright amber — decorative only" fail />
         </div>
       </div>
 
@@ -174,7 +176,7 @@ export function DirectionB() {
         <div style={{ marginTop: 16, display: "flex", flexDirection: "column", gap: 10 }}>
           {voiceSamples.map(s => (
             <div key={s.label} style={{ display: "flex", gap: 16, alignItems: "flex-start", background: palette.highlight, borderRadius: 10, padding: "14px 18px", border: `1px solid ${palette.border}` }}>
-              <span style={{ fontFamily: "'Plus Jakarta Sans', sans-serif", fontSize: 11, color: palette.primary, textTransform: "uppercase", letterSpacing: "0.1em", minWidth: 80, paddingTop: 2, fontWeight: 700 }}>
+              <span style={{ fontFamily: "'Plus Jakarta Sans', sans-serif", fontSize: 11, color: palette.primaryText, textTransform: "uppercase", letterSpacing: "0.1em", minWidth: 80, paddingTop: 2, fontWeight: 700 }}>
                 {s.label}
               </span>
               <span style={{ fontFamily: "'Plus Jakarta Sans', sans-serif", fontSize: 14, color: palette.text, lineHeight: 1.55, fontWeight: s.label === "Headline" ? 700 : 400 }}>
@@ -236,10 +238,10 @@ function Swatch({ color, label, sub, oklch, textDark, surface, border }: { color
   );
 }
 
-function ContrastBadge({ ratio, label }: { ratio: string; label: string }) {
+function ContrastBadge({ ratio, label, fail }: { ratio: string; label: string; fail?: boolean }) {
   return (
-    <div style={{ display: "flex", alignItems: "center", gap: 6, background: "#FEF3DC", borderRadius: 6, padding: "5px 10px", border: "1px solid #F0DDBC" }}>
-      <span style={{ width: 10, height: 10, borderRadius: 2, background: "#059669", display: "inline-block" }} />
+    <div style={{ display: "flex", alignItems: "center", gap: 6, background: fail ? "#FEF2F2" : "#FEF3DC", borderRadius: 6, padding: "5px 10px", border: `1px solid ${fail ? "#FECACA" : "#F0DDBC"}` }}>
+      <span style={{ width: 10, height: 10, borderRadius: 2, background: fail ? "#DC2626" : "#059669", display: "inline-block" }} />
       <span style={{ fontFamily: "'Plus Jakarta Sans', sans-serif", fontSize: 11, color: "#57534E" }}>{label}</span>
       <span style={{ fontFamily: "'IBM Plex Mono', monospace", fontSize: 11, color: "#1C1917", fontWeight: 700 }}>{ratio}</span>
     </div>

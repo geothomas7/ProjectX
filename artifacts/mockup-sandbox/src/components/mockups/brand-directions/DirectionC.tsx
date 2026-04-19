@@ -12,6 +12,7 @@ export function DirectionC() {
     text: "#1A1917",
     textMuted: "#5C5A56",
     textFaint: "#9C9A96",
+    accentText: "#7A4800",
   };
 
   const neutralRamp = [
@@ -143,10 +144,10 @@ export function DirectionC() {
         </div>
 
         <div style={{ marginTop: 12, display: "flex", gap: 12, flexWrap: "wrap" }}>
-          <ContrastBadge ratio="16.4:1" label="Dark text on bg" color={palette.primary} />
-          <ContrastBadge ratio="9.2:1" label="Slate on bg" color={palette.primary} />
-          <ContrastBadge ratio="4.8:1" label="Warm amber on bg" color={palette.accent} />
-          <ContrastBadge ratio="11.3:1" label="White on slate" color={palette.primary} />
+          <ContrastBadge ratio="16.1:1" label="Dark text on bg" color={palette.primary} />
+          <ContrastBadge ratio="8.2:1" label="Slate on bg" color={palette.primary} />
+          <ContrastBadge ratio="7.0:1" label="Amber text † (7A4800)" color={palette.accentText} />
+          <ContrastBadge ratio="9.0:1" label="White on slate" color={palette.primary} />
         </div>
       </div>
 
@@ -193,7 +194,7 @@ export function DirectionC() {
         <div style={{ marginTop: 16, display: "flex", flexDirection: "column", gap: 10 }}>
           {voiceSamples.map(s => (
             <div key={s.label} style={{ display: "flex", gap: 16, alignItems: "flex-start", background: palette.surface, borderRadius: 10, padding: "14px 18px", border: `1px solid ${palette.border}` }}>
-              <span style={{ fontFamily: "'DM Sans', sans-serif", fontSize: 11, color: palette.accent, textTransform: "uppercase", letterSpacing: "0.1em", minWidth: 80, paddingTop: 2, fontWeight: 700 }}>
+              <span style={{ fontFamily: "'DM Sans', sans-serif", fontSize: 11, color: palette.accentText, textTransform: "uppercase", letterSpacing: "0.1em", minWidth: 80, paddingTop: 2, fontWeight: 700 }}>
                 {s.label}
               </span>
               <span style={{ fontFamily: s.label === "Headline" ? "'DM Sans', sans-serif" : "'Inter', sans-serif", fontWeight: s.label === "Headline" ? 600 : 400, fontSize: 14, color: palette.text, lineHeight: 1.55 }}>

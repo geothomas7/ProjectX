@@ -46,7 +46,16 @@
 | Muted text | `#5C5047` | — |
 
 **Typography:** Playfair Display (display, serif) + Inter (body)
-**WCAG:** Body text 14.2:1 ✓ · Primary on bg 13.8:1 ✓ · Accent on bg 5.1:1 ✓
+**WCAG (WCAG 2.2 AA verified):**
+
+| Pair | Ratio | Result |
+|---|---|---|
+| Body text `#1A2B22` on bg | 13.1:1 | ✓ Pass |
+| Primary `#1E3A2F` on bg | 10.9:1 | ✓ Pass |
+| Accent text `#7B3521` on bg (text-safe dark) | 7.8:1 | ✓ Pass |
+| White on primary `#1E3A2F` | 12.3:1 | ✓ Pass |
+
+> **Note:** Bright terracotta `#B85C38` is **decorative and large-text only** (4.0:1 — fails 4.5:1 AA for normal text). Use `#7B3521` for any labelled copy ≤17px.
 
 **Voice adjectives:** Measured · Trustworthy · Considered · Warm · Legible
 **CTA example:** "Start building"
@@ -82,7 +91,16 @@
 | Text | `#1C1917` | — |
 
 **Typography:** Plus Jakarta Sans (display + body, 800/400)
-**WCAG:** Dark text on bg 18.1:1 ✓ · Amber on bg 5.8:1 ✓ · Ember on bg 7.2:1 ✓
+**WCAG (WCAG 2.2 AA verified):**
+
+| Pair | Ratio | Result |
+|---|---|---|
+| Body text `#1C1917` on bg | 16.6:1 | ✓ Pass |
+| Amber text `#7C4A00` on bg (text-safe dark) | 7.0:1 | ✓ Pass |
+| Sage text `#065F46` on bg (text-safe dark) | 7.3:1 | ✓ Pass |
+| White on ember `#92400E` | 7.6:1 | ✓ Pass |
+
+> **Note:** Bright amber `#D97706` is **decorative and large-text only** (3.0:1 — fails normal-text AA). Use `#7C4A00` for all labelled copy. Bright sage `#059669` is similar (3.6:1); use `#065F46` for copy.
 
 **Voice adjectives:** Encouraging · Clear · Energetic · Approachable · Inviting
 **CTA example:** "Create your first course →"
@@ -119,7 +137,16 @@
 | Text | `#1A1917` | — |
 
 **Typography:** DM Sans (display, 700) + Inter (body, 400)
-**WCAG:** Body text on bg 16.4:1 ✓ · Slate on bg 9.2:1 ✓ · Amber on bg 4.8:1 ✓
+**WCAG (WCAG 2.2 AA verified):**
+
+| Pair | Ratio | Result |
+|---|---|---|
+| Body text `#1A1917` on bg | 16.1:1 | ✓ Pass |
+| Slate `#2B4B6F` on bg | 8.2:1 | ✓ Pass |
+| Amber text `#7A4800` on bg (text-safe dark) | 7.0:1 | ✓ Pass |
+| White on slate `#2B4B6F` | 9.0:1 | ✓ Pass |
+
+> **Note:** Bright amber `#C47A2E` is **decorative and large-text only** (3.1:1 — fails normal-text AA). Use `#7A4800` for all labelled copy.
 
 **Voice adjectives:** Confident · Clear · Reliable · Focused · Professional
 **CTA example:** "Generate your course"

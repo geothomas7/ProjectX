@@ -12,6 +12,7 @@ export function DirectionA() {
     text: "#1A2B22",
     textMuted: "#5C5047",
     textFaint: "#8C7E74",
+    accentText: "#7B3521",
   };
 
   const neutralRamp = [
@@ -142,10 +143,10 @@ export function DirectionA() {
 
         {/* WCAG note */}
         <div style={{ marginTop: 12, display: "flex", gap: 12 }}>
-          <ContrastBadge fg={palette.text} bg={palette.bg} ratio="14.2:1" label="Body text" pass />
-          <ContrastBadge fg={palette.primary} bg={palette.bg} ratio="13.8:1" label="Primary on bg" pass />
-          <ContrastBadge fg={palette.accent} bg={palette.bg} ratio="5.1:1" label="Accent on bg" pass />
-          <ContrastBadge fg="#fff" bg={palette.primary} ratio="12.4:1" label="White on primary" pass />
+          <ContrastBadge fg={palette.text} bg={palette.bg} ratio="13.1:1" label="Body text" pass />
+          <ContrastBadge fg={palette.primary} bg={palette.bg} ratio="10.9:1" label="Primary on bg" pass />
+          <ContrastBadge fg={palette.accentText} bg={palette.bg} ratio="7.8:1" label="Accent text †" pass />
+          <ContrastBadge fg="#fff" bg={palette.primary} ratio="12.3:1" label="White on primary" pass />
         </div>
       </div>
 
@@ -184,7 +185,7 @@ export function DirectionA() {
         <div style={{ marginTop: 16, display: "flex", flexDirection: "column", gap: 10 }}>
           {voiceSamples.map(s => (
             <div key={s.label} style={{ display: "flex", gap: 16, alignItems: "flex-start", background: palette.surface, borderRadius: 10, padding: "14px 18px", border: `1px solid ${palette.border}` }}>
-              <span style={{ fontFamily: "'Inter', sans-serif", fontSize: 11, color: palette.accent, textTransform: "uppercase", letterSpacing: "0.1em", minWidth: 80, paddingTop: 2, fontWeight: 600 }}>
+              <span style={{ fontFamily: "'Inter', sans-serif", fontSize: 11, color: palette.accentText, textTransform: "uppercase", letterSpacing: "0.1em", minWidth: 80, paddingTop: 2, fontWeight: 600 }}>
                 {s.label}
               </span>
               <span style={{ fontFamily: s.label === "Headline" ? "'Playfair Display', serif" : "'Inter', sans-serif", fontSize: s.label === "Headline" ? 17 : 14, color: palette.text, lineHeight: 1.55 }}>
