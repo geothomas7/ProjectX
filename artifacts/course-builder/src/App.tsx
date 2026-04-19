@@ -17,6 +17,7 @@ import Create from "@/pages/Create";
 import Plan from "@/pages/Plan";
 import Generate from "@/pages/Generate";
 import Editor from "@/pages/Editor";
+import Analytics from "@/pages/Analytics";
 import Publish from "@/pages/Publish";
 import Preview from "@/pages/Preview";
 import Branding from "@/pages/Branding";
@@ -134,6 +135,9 @@ function Router() {
       </Route>
       <Route path="/course/:id/edit">
         {() => <AuthGuard><Editor /></AuthGuard>}
+      </Route>
+      <Route path="/course/:id/analytics">
+        {() => <AuthGuard><Analytics /></AuthGuard>}
       </Route>
       <Route path="/course/:id/publish">
         {() => <AuthGuard><Publish /></AuthGuard>}

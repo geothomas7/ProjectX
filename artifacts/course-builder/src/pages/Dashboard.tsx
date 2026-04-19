@@ -5,7 +5,9 @@ import { useQuery } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
 import { Card, CardHeader, CardTitle, CardDescription, CardContent, CardFooter } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
-import { Plus, BookOpen, Clock, Sparkles } from "lucide-react";
+import { Plus, BookOpen, Clock, Sparkles, MoreVertical, BarChart3, Pencil } from "lucide-react";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
+import { useLocation } from "wouter";
 import { useAuth } from "@/contexts/AuthContext";
 import { format } from "date-fns";
 import { useDocumentTitle } from "@/hooks/use-document-title";
@@ -23,6 +25,7 @@ export default function Dashboard() {
     staleTime: 30_000,
   });
   const [upgradeOpen, setUpgradeOpen] = useState(false);
+  const [, navigate] = useLocation();
   const isPro = billing.data?.plan === "pro";
   const courseLimit = billing.data?.limits.maxCourses;
   const courseCount = billing.data?.usage.courseCount ?? 0;
@@ -138,15 +141,39 @@ export default function Dashboard() {
           <ul className="grid sm:grid-cols-2 lg:grid-cols-3 gap-6 list-none p-0">
             {courses.map((course) => (
               <li key={course.id}>
-                <Link href={getNextStepUrl(course)} className="block rounded-xl">
-                  <Card className="hover:shadow-md transition-all cursor-pointer h-full flex flex-col">
+                <Card className="hover:shadow-md transition-all h-full flex flex-col relative">
+                  <div className="absolute top-3 right-3 z-10">
+                    <DropdownMenu>
+                      <DropdownMenuTrigger asChild>
+                        <Button
+                          variant="ghost"
+                          size="icon"
+                          className="h-8 w-8"
+                          aria-label={`More actions for ${course.title}`}
+                          onClick={(e) => { e.preventDefault(); e.stopPropagation(); }}
+                          data-testid={`course-menu-${course.id}`}
+                        >
+                          <MoreVertical className="w-4 h-4" />
+                        </Button>
+                      </DropdownMenuTrigger>
+                      <DropdownMenuContent align="end">
+                        <DropdownMenuItem onClick={() => navigate(`/course/${course.id}/edit`)}>
+                          <Pencil className="w-4 h-4 mr-2" /> Open editor
+                        </DropdownMenuItem>
+                        <DropdownMenuItem onClick={() => navigate(`/course/${course.id}/analytics`)} data-testid={`course-analytics-${course.id}`}>
+                          <BarChart3 className="w-4 h-4 mr-2" /> Analytics
+                        </DropdownMenuItem>
+                      </DropdownMenuContent>
+                    </DropdownMenu>
+                  </div>
+                  <Link href={getNextStepUrl(course)} className="flex-1 flex flex-col rounded-xl">
                     <CardHeader>
-                      <div className="flex justify-between items-start mb-2">
+                      <div className="flex justify-between items-start mb-2 pr-8">
                         <Badge variant="secondary" className={getStatusColor(course.status)}>
                           {course.status.charAt(0).toUpperCase() + course.status.slice(1)}
                         </Badge>
                       </div>
-                      <CardTitle className="line-clamp-2 leading-tight">{course.title}</CardTitle>
+                      <CardTitle className="line-clamp-2 leading-tight pr-8">{course.title}</CardTitle>
                       {course.description && (
                         <CardDescription className="line-clamp-2 mt-2">{course.description}</CardDescription>
                       )}
@@ -156,8 +183,8 @@ export default function Dashboard() {
                       <Clock className="w-3 h-3" aria-hidden="true" />
                       <span>Last edited <time dateTime={new Date(course.updatedAt).toISOString()}>{format(new Date(course.updatedAt), "MMM d, yyyy")}</time></span>
                     </CardFooter>
-                  </Card>
-                </Link>
+                  </Link>
+                </Card>
               </li>
             ))}
           </ul>

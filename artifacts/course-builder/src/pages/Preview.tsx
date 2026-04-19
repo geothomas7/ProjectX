@@ -1,13 +1,34 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useMemo, useRef } from "react";
 import { useParams } from "wouter";
-import { useGetCourse, useListBlocks } from "@workspace/api-client-react";
-import type { Block, ModuleWithPages, Page } from "@workspace/api-client-react";
+import { useGetCourse, useListBlocks, useTrackEvent } from "@workspace/api-client-react";
+import type { Block, ModuleWithPages, Page, TrackEventRequestEventType } from "@workspace/api-client-react";
+
+const SESSION_COOKIE = "courseai_session";
+
+function getOrCreateSessionId(): string {
+  if (typeof document === "undefined") return "";
+  const match = document.cookie.match(new RegExp(`(?:^|; )${SESSION_COOKIE}=([^;]+)`));
+  if (match) return decodeURIComponent(match[1]);
+  const id = (typeof crypto !== "undefined" && "randomUUID" in crypto) ? crypto.randomUUID() : `s_${Date.now()}_${Math.random().toString(36).slice(2)}`;
+  const oneYear = 60 * 60 * 24 * 365;
+  document.cookie = `${SESSION_COOKIE}=${encodeURIComponent(id)}; path=/; max-age=${oneYear}; SameSite=Lax`;
+  return id;
+}
 import { Button } from "@/components/ui/button";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Progress } from "@/components/ui/progress";
 import { ChevronLeft, ChevronRight, Menu, X, BookOpen } from "lucide-react";
 import { PreviewBlock } from "@/components/blocks/PreviewBlock";
 import { useDocumentTitle } from "@/hooks/use-document-title";
+
+function CompleteIndicator({ onMount }: { onMount: () => void }) {
+  useEffect(() => { onMount(); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, []);
+  return (
+    <div className="text-sm font-semibold text-success flex items-center gap-2" data-testid="course-complete">
+      🎉 Course Complete
+    </div>
+  );
+}
 
 interface FlatPage {
   id: string;
@@ -25,12 +46,50 @@ export default function Preview() {
   const [activePageId, setActivePageId] = useState<string | null>(null);
   const [sidebarOpen, setSidebarOpen] = useState(false);
 
+  const sessionId = useMemo(() => getOrCreateSessionId(), []);
+  const trackEvent = useTrackEvent();
+  const trackedView = useRef(false);
+  const trackedCompleted = useRef(false);
+  const seenPages = useRef<Set<string>>(new Set());
+
+  const fireEvent = (
+    eventType: TrackEventRequestEventType,
+    extra?: { pageId?: string; payload?: Record<string, unknown> },
+  ) => {
+    if (!sessionId || !id) return;
+    trackEvent.mutate({
+      data: {
+        sessionId,
+        courseId: id,
+        eventType,
+        ...(extra?.pageId ? { pageId: extra.pageId } : {}),
+        ...(extra?.payload ? { payload: extra.payload } : {}),
+      },
+    });
+  };
+
   useEffect(() => {
     if (course && !activePageId) {
       const first = course.modules?.[0]?.pages?.[0];
       if (first) setActivePageId(first.id);
     }
   }, [course, activePageId]);
+
+  useEffect(() => {
+    if (!course || trackedView.current) return;
+    trackedView.current = true;
+    fireEvent("view");
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [course?.id, sessionId]);
+
+  useEffect(() => {
+    if (!activePageId) return;
+    if (!seenPages.current.has(activePageId)) {
+      seenPages.current.add(activePageId);
+      fireEvent("page_view", { pageId: activePageId });
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activePageId]);
 
   const { data: blocks = [], isLoading: isBlocksLoading } = useListBlocks(activePageId ?? "", {
     query: { enabled: !!activePageId } as never,
@@ -204,9 +263,14 @@ export default function Preview() {
                 Next <ChevronRight className="w-4 h-4" />
               </Button>
             ) : (
-              <div className="text-sm font-semibold text-success flex items-center gap-2">
-                🎉 Course Complete
-              </div>
+              <CompleteIndicator
+                onMount={() => {
+                  if (!trackedCompleted.current) {
+                    trackedCompleted.current = true;
+                    fireEvent("course_complete");
+                  }
+                }}
+              />
             )}
           </div>
         </main>

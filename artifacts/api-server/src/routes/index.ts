@@ -7,6 +7,7 @@ import pagesRouter from "./pages";
 import blocksRouter from "./blocks";
 import billingRouter from "./billing";
 import adminRouter from "./admin";
+import eventsRouter from "./events";
 
 const router: IRouter = Router();
 
@@ -18,5 +19,6 @@ router.use(pagesRouter);
 router.use(blocksRouter);
 router.use(billingRouter);
 router.use(adminRouter);
+router.use(eventsRouter);
 
 export default router;

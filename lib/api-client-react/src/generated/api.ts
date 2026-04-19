@@ -19,6 +19,7 @@ import type {
 import type {
   Block,
   Course,
+  CourseAnalytics,
   CourseHealth,
   CourseMessage,
   CoursePlan,
@@ -31,6 +32,7 @@ import type {
   CreatePageRequest,
   GenerateCourseRequest,
   GenerationStatus,
+  GetCourseAnalyticsParams,
   HealthStatus,
   Module,
   ModuleWithPages,
@@ -42,6 +44,7 @@ import type {
   RefinePlanRequest,
   RefinePlanResult,
   RestoreCourseVersion200,
+  TrackEventRequest,
   UpdateBlockRequest,
   UpdateCourseRequest,
   UpdateModuleRequest,
@@ -1573,6 +1576,204 @@ export const useRunCourseHealth = <
 > => {
   return useMutation(getRunCourseHealthMutationOptions(options));
 };
+
+/**
+ * Public, unauthenticated endpoint that records a learner-engagement event (view, page_view, quiz_answer, course_complete) from the public /preview/:id course view. Rate-limited per session.
+
+ * @summary Track an anonymous learner event from the public preview
+ */
+export const getTrackEventUrl = () => {
+  return `/api/events`;
+};
+
+export const trackEvent = async (
+  trackEventRequest: TrackEventRequest,
+  options?: RequestInit,
+): Promise<void> => {
+  return customFetch<void>(getTrackEventUrl(), {
+    ...options,
+    method: "POST",
+    headers: { "Content-Type": "application/json", ...options?.headers },
+    body: JSON.stringify(trackEventRequest),
+  });
+};
+
+export const getTrackEventMutationOptions = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof trackEvent>>,
+    TError,
+    { data: BodyType<TrackEventRequest> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof trackEvent>>,
+  TError,
+  { data: BodyType<TrackEventRequest> },
+  TContext
+> => {
+  const mutationKey = ["trackEvent"];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof trackEvent>>,
+    { data: BodyType<TrackEventRequest> }
+  > = (props) => {
+    const { data } = props ?? {};
+
+    return trackEvent(data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type TrackEventMutationResult = NonNullable<
+  Awaited<ReturnType<typeof trackEvent>>
+>;
+export type TrackEventMutationBody = BodyType<TrackEventRequest>;
+export type TrackEventMutationError = ErrorType<unknown>;
+
+/**
+ * @summary Track an anonymous learner event from the public preview
+ */
+export const useTrackEvent = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof trackEvent>>,
+    TError,
+    { data: BodyType<TrackEventRequest> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationResult<
+  Awaited<ReturnType<typeof trackEvent>>,
+  TError,
+  { data: BodyType<TrackEventRequest> },
+  TContext
+> => {
+  return useMutation(getTrackEventMutationOptions(options));
+};
+
+/**
+ * @summary Get aggregated analytics for a course (owner only)
+ */
+export const getGetCourseAnalyticsUrl = (
+  id: string,
+  params?: GetCourseAnalyticsParams,
+) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? "null" : value.toString());
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0
+    ? `/api/courses/${id}/analytics?${stringifiedParams}`
+    : `/api/courses/${id}/analytics`;
+};
+
+export const getCourseAnalytics = async (
+  id: string,
+  params?: GetCourseAnalyticsParams,
+  options?: RequestInit,
+): Promise<CourseAnalytics> => {
+  return customFetch<CourseAnalytics>(getGetCourseAnalyticsUrl(id, params), {
+    ...options,
+    method: "GET",
+  });
+};
+
+export const getGetCourseAnalyticsQueryKey = (
+  id: string,
+  params?: GetCourseAnalyticsParams,
+) => {
+  return [`/api/courses/${id}/analytics`, ...(params ? [params] : [])] as const;
+};
+
+export const getGetCourseAnalyticsQueryOptions = <
+  TData = Awaited<ReturnType<typeof getCourseAnalytics>>,
+  TError = ErrorType<void>,
+>(
+  id: string,
+  params?: GetCourseAnalyticsParams,
+  options?: {
+    query?: UseQueryOptions<
+      Awaited<ReturnType<typeof getCourseAnalytics>>,
+      TError,
+      TData
+    >;
+    request?: SecondParameter<typeof customFetch>;
+  },
+) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey =
+    queryOptions?.queryKey ?? getGetCourseAnalyticsQueryKey(id, params);
+
+  const queryFn: QueryFunction<
+    Awaited<ReturnType<typeof getCourseAnalytics>>
+  > = ({ signal }) =>
+    getCourseAnalytics(id, params, { signal, ...requestOptions });
+
+  return {
+    queryKey,
+    queryFn,
+    enabled: !!id,
+    ...queryOptions,
+  } as UseQueryOptions<
+    Awaited<ReturnType<typeof getCourseAnalytics>>,
+    TError,
+    TData
+  > & { queryKey: QueryKey };
+};
+
+export type GetCourseAnalyticsQueryResult = NonNullable<
+  Awaited<ReturnType<typeof getCourseAnalytics>>
+>;
+export type GetCourseAnalyticsQueryError = ErrorType<void>;
+
+/**
+ * @summary Get aggregated analytics for a course (owner only)
+ */
+
+export function useGetCourseAnalytics<
+  TData = Awaited<ReturnType<typeof getCourseAnalytics>>,
+  TError = ErrorType<void>,
+>(
+  id: string,
+  params?: GetCourseAnalyticsParams,
+  options?: {
+    query?: UseQueryOptions<
+      Awaited<ReturnType<typeof getCourseAnalytics>>,
+      TError,
+      TData
+    >;
+    request?: SecondParameter<typeof customFetch>;
+  },
+): UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+  const queryOptions = getGetCourseAnalyticsQueryOptions(id, params, options);
+
+  const query = useQuery(queryOptions) as UseQueryResult<TData, TError> & {
+    queryKey: QueryKey;
+  };
+
+  return { ...query, queryKey: queryOptions.queryKey };
+}
 
 /**
  * @summary Export course as SCORM 1.2 ZIP

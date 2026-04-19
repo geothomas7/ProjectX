@@ -443,9 +443,95 @@ export interface CourseHealth {
   summary: string;
 }
 
+export type TrackEventRequestEventType =
+  (typeof TrackEventRequestEventType)[keyof typeof TrackEventRequestEventType];
+
+export const TrackEventRequestEventType = {
+  view: "view",
+  page_view: "page_view",
+  quiz_answer: "quiz_answer",
+  course_complete: "course_complete",
+} as const;
+
+export type TrackEventRequestPayload = { [key: string]: unknown };
+
+export interface TrackEventRequest {
+  /** Anonymous, client-generated id stored in a cookie. 8–128 chars. */
+  sessionId: string;
+  courseId: string;
+  /** @nullable */
+  pageId?: string | null;
+  eventType: TrackEventRequestEventType;
+  payload?: TrackEventRequestPayload;
+}
+
+export type CourseAnalyticsRange =
+  (typeof CourseAnalyticsRange)[keyof typeof CourseAnalyticsRange];
+
+export const CourseAnalyticsRange = {
+  "7d": "7d",
+  "30d": "30d",
+  all: "all",
+} as const;
+
+export type CourseAnalyticsDropOffItem = {
+  pageId: string;
+  moduleTitle: string;
+  pageTitle: string;
+  reached: number;
+  reachedRate: number;
+};
+
+export type CourseAnalyticsRecentSessionsItem = {
+  sessionId: string;
+  startedAt: string;
+  /** @nullable */
+  lastPageId?: string | null;
+  /** @nullable */
+  lastPageTitle?: string | null;
+  durationSeconds: number;
+  quizCorrect: number;
+  quizTotal: number;
+  completed: boolean;
+};
+
+export interface CourseAnalytics {
+  range: CourseAnalyticsRange;
+  /** Distinct sessions that opened the course in the range. */
+  views: number;
+  /** Distinct sessions with at least one page_view. */
+  started: number;
+  /** Distinct sessions that fired course_complete. */
+  completed: number;
+  /** completed / started, 0..1; 0 when started == 0. */
+  completionRate: number;
+  /**
+   * Mean of per-session (correct/total) across sessions with at least one quiz_answer; null if none.
+   * @nullable
+   */
+  averageQuizScore?: number | null;
+  sessionsWithQuiz: number;
+  /** Per page in course order, share of starters that reached this page. */
+  dropOff: CourseAnalyticsDropOffItem[];
+  recentSessions: CourseAnalyticsRecentSessionsItem[];
+}
+
 export type RestoreCourseVersion200 = {
   ok: boolean;
 };
+
+export type GetCourseAnalyticsParams = {
+  range?: GetCourseAnalyticsRange;
+};
+
+export type GetCourseAnalyticsRange =
+  (typeof GetCourseAnalyticsRange)[keyof typeof GetCourseAnalyticsRange];
+
+export const GetCourseAnalyticsRange = {
+  "7d": "7d",
+  "30d": "30d",
+  all: "all",
+} as const;
 
 export type MoveBlock200 = {
   ok: boolean;

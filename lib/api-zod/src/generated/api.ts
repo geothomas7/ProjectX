@@ -389,6 +389,86 @@ export const RunCourseHealthResponse = zod.object({
 });
 
 /**
+ * Public, unauthenticated endpoint that records a learner-engagement event (view, page_view, quiz_answer, course_complete) from the public /preview/:id course view. Rate-limited per session.
+
+ * @summary Track an anonymous learner event from the public preview
+ */
+export const TrackEventBody = zod.object({
+  sessionId: zod
+    .string()
+    .describe(
+      "Anonymous, client-generated id stored in a cookie. 8–128 chars.",
+    ),
+  courseId: zod.string(),
+  pageId: zod.string().nullish(),
+  eventType: zod.enum(["view", "page_view", "quiz_answer", "course_complete"]),
+  payload: zod.record(zod.string(), zod.unknown()).optional(),
+});
+
+/**
+ * @summary Get aggregated analytics for a course (owner only)
+ */
+export const GetCourseAnalyticsParams = zod.object({
+  id: zod.coerce.string(),
+});
+
+export const getCourseAnalyticsQueryRangeDefault = `30d`;
+
+export const GetCourseAnalyticsQueryParams = zod.object({
+  range: zod
+    .enum(["7d", "30d", "all"])
+    .default(getCourseAnalyticsQueryRangeDefault),
+});
+
+export const GetCourseAnalyticsResponse = zod.object({
+  range: zod.enum(["7d", "30d", "all"]),
+  views: zod
+    .number()
+    .describe("Distinct sessions that opened the course in the range."),
+  started: zod
+    .number()
+    .describe("Distinct sessions with at least one page_view."),
+  completed: zod
+    .number()
+    .describe("Distinct sessions that fired course_complete."),
+  completionRate: zod
+    .number()
+    .describe("completed \/ started, 0..1; 0 when started == 0."),
+  averageQuizScore: zod
+    .number()
+    .nullish()
+    .describe(
+      "Mean of per-session (correct\/total) across sessions with at least one quiz_answer; null if none.",
+    ),
+  sessionsWithQuiz: zod.number(),
+  dropOff: zod
+    .array(
+      zod.object({
+        pageId: zod.string(),
+        moduleTitle: zod.string(),
+        pageTitle: zod.string(),
+        reached: zod.number(),
+        reachedRate: zod.number(),
+      }),
+    )
+    .describe(
+      "Per page in course order, share of starters that reached this page.",
+    ),
+  recentSessions: zod.array(
+    zod.object({
+      sessionId: zod.string(),
+      startedAt: zod.string(),
+      lastPageId: zod.string().nullish(),
+      lastPageTitle: zod.string().nullish(),
+      durationSeconds: zod.number(),
+      quizCorrect: zod.number(),
+      quizTotal: zod.number(),
+      completed: zod.boolean(),
+    }),
+  ),
+});
+
+/**
  * @summary Export course as SCORM 1.2 ZIP
  */
 export const ExportScormParams = zod.object({

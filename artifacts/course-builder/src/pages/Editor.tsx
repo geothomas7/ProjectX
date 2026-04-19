@@ -29,7 +29,7 @@ import { useToast } from "@/hooks/use-toast";
 import {
   ArrowLeft, Play, Layout, Type, MessageSquare, Image as ImageIcon,
   CheckSquare, Minus, ListCollapse, Plus, Video, Check, Loader2, ChevronDown, ChevronRight, PlayCircle, Menu,
-  History, Activity, MoreVertical, FileText, AlertTriangle, RefreshCw,
+  History, Activity, MoreVertical, FileText, AlertTriangle, RefreshCw, BarChart3,
 } from "lucide-react";
 import { EditorBlock, DEFAULT_BLOCK_CONTENT } from "@/components/blocks/EditorBlock";
 import { useDocumentTitle } from "@/hooks/use-document-title";
@@ -590,6 +590,9 @@ export default function Editor() {
                 data-testid="menu-edit-brief"
               >
                 <FileText className="w-4 h-4 mr-2" /> Edit course brief
+              </DropdownMenuItem>
+              <DropdownMenuItem onClick={() => setLocation(`/course/${id}/analytics`)} data-testid="menu-analytics">
+                <BarChart3 className="w-4 h-4 mr-2" /> Analytics
               </DropdownMenuItem>
               <DropdownMenuItem onClick={() => setLocation("/settings/branding")}>
                 Branding settings

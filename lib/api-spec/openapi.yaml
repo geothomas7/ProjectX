@@ -381,6 +381,53 @@ paths:
               schema:
                 $ref: "#/components/schemas/CourseHealth"
 
+  /events:
+    post:
+      operationId: trackEvent
+      tags: [analytics]
+      summary: Track an anonymous learner event from the public preview
+      description: >
+        Public, unauthenticated endpoint that records a learner-engagement
+        event (view, page_view, quiz_answer, course_complete) from the
+        public /preview/:id course view. Rate-limited per session.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/TrackEventRequest"
+      responses:
+        "204":
+          description: Event accepted
+
+  /courses/{id}/analytics:
+    get:
+      operationId: getCourseAnalytics
+      tags: [analytics]
+      summary: Get aggregated analytics for a course (owner only)
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: range
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [7d, 30d, all]
+            default: 30d
+      responses:
+        "200":
+          description: Analytics summary
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CourseAnalytics"
+        "404":
+          description: Course not found
+
   /courses/{id}/export-scorm:
     get:
       operationId: exportScorm
@@ -1164,3 +1211,85 @@ components:
         summary:
           type: string
       required: [score, warningCount, failureCount, checks, summary]
+
+    TrackEventRequest:
+      type: object
+      properties:
+        sessionId:
+          type: string
+          description: Anonymous, client-generated id stored in a cookie. 8–128 chars.
+        courseId:
+          type: string
+        pageId:
+          type: ["string", "null"]
+        eventType:
+          type: string
+          enum: [view, page_view, quiz_answer, course_complete]
+        payload:
+          type: object
+          additionalProperties: true
+      required: [sessionId, courseId, eventType]
+
+    CourseAnalytics:
+      type: object
+      properties:
+        range:
+          type: string
+          enum: [7d, 30d, all]
+        views:
+          type: integer
+          description: Distinct sessions that opened the course in the range.
+        started:
+          type: integer
+          description: Distinct sessions with at least one page_view.
+        completed:
+          type: integer
+          description: Distinct sessions that fired course_complete.
+        completionRate:
+          type: number
+          description: completed / started, 0..1; 0 when started == 0.
+        averageQuizScore:
+          type: ["number", "null"]
+          description: Mean of per-session (correct/total) across sessions with at least one quiz_answer; null if none.
+        sessionsWithQuiz:
+          type: integer
+        dropOff:
+          type: array
+          description: Per page in course order, share of starters that reached this page.
+          items:
+            type: object
+            properties:
+              pageId:
+                type: string
+              moduleTitle:
+                type: string
+              pageTitle:
+                type: string
+              reached:
+                type: integer
+              reachedRate:
+                type: number
+            required: [pageId, moduleTitle, pageTitle, reached, reachedRate]
+        recentSessions:
+          type: array
+          items:
+            type: object
+            properties:
+              sessionId:
+                type: string
+              startedAt:
+                type: string
+              lastPageId:
+                type: ["string", "null"]
+              lastPageTitle:
+                type: ["string", "null"]
+              durationSeconds:
+                type: integer
+              quizCorrect:
+                type: integer
+              quizTotal:
+                type: integer
+              completed:
+                type: boolean
+            required: [sessionId, startedAt, durationSeconds, quizCorrect, quizTotal, completed]
+      required: [range, views, started, completed, completionRate, sessionsWithQuiz, dropOff, recentSessions]
