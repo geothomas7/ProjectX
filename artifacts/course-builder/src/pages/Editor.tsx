@@ -730,6 +730,7 @@ export default function Editor() {
                               block={block}
                               index={index}
                               total={blocks.length}
+                              courseId={id}
                               onUpdate={handleUpdateBlock}
                               onDelete={handleDeleteBlock}
                               onMove={handleMoveBlock}

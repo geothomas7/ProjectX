@@ -9,6 +9,8 @@ const storage = new ObjectStorageService();
 
 const MAX_BYTES = 10 * 1024 * 1024;
 const ALLOWED = new Set(["image/png", "image/jpeg", "image/jpg", "image/webp", "image/gif"]);
+// Multi-segment id: "uploads/<uuid>" — must round-trip exactly through GCS path.
+const OBJECT_ID_RE = /^[A-Za-z0-9/_-]+$/;
 
 router.post("/uploads/url", requireAuth, async (req: Request, res: Response) => {
   const { contentType, size } = req.body ?? {};
@@ -23,12 +25,15 @@ router.post("/uploads/url", requireAuth, async (req: Request, res: Response) => 
   try {
     const uploadURL = await storage.getObjectEntityUploadURL();
     const u = new URL(uploadURL);
+    // The signed URL pathname is /<bucket>/<privateDir>/uploads/<uuid>.
+    // The matching read entity is /objects/uploads/<uuid> so getObjectEntityFile
+    // resolves it back to <privateDir>/uploads/<uuid>.
     const m = u.pathname.match(/\/uploads\/([^/]+)$/);
     if (!m) {
       res.status(500).json({ error: "Could not derive object id from upload URL" });
       return;
     }
-    const objectId = m[1];
+    const objectId = `uploads/${m[1]}`;
     const src = `/api/objects/${objectId}`;
     res.json({ uploadURL, src });
   } catch (err) {
@@ -37,16 +42,28 @@ router.post("/uploads/url", requireAuth, async (req: Request, res: Response) => 
   }
 });
 
+function parseSrcToObjectId(src: string): string | null {
+  const m = src.match(/^\/api\/objects\/(.+)$/);
+  if (!m) return null;
+  const id = decodeURIComponent(m[1]);
+  if (!OBJECT_ID_RE.test(id) || id.includes("..")) return null;
+  return id;
+}
+
 // Called by the client after a successful PUT to the signed URL so we can
 // assign ACL ownership + verify the actual uploaded bytes match our limits.
 router.post("/uploads/finalize", requireAuth, async (req: Request, res: Response) => {
   const userId = (req as Request & { userId: string }).userId;
   const { src } = req.body ?? {};
-  if (typeof src !== "string" || !/^\/api\/objects\/[A-Za-z0-9_-]+$/.test(src)) {
+  if (typeof src !== "string") {
     res.status(400).json({ error: "Invalid src" });
     return;
   }
-  const id = src.replace(/^\/api\/objects\//, "");
+  const id = parseSrcToObjectId(src);
+  if (!id) {
+    res.status(400).json({ error: "Invalid src" });
+    return;
+  }
   try {
     const file = await storage.getObjectEntityFile(`/objects/${id}`);
     const [metadata] = await file.getMetadata();
@@ -74,9 +91,15 @@ router.post("/uploads/finalize", requireAuth, async (req: Request, res: Response
   }
 });
 
-router.get("/objects/:id", requireAuth, async (req: Request, res: Response) => {
-  const id = req.params.id;
+// Wildcard so multi-segment object ids ("uploads/<uuid>") resolve correctly.
+router.get(/^\/objects\/(.+)$/, requireAuth, async (req: Request, res: Response) => {
   const userId = (req as Request & { userId?: string }).userId;
+  const raw = (req.params as unknown as Record<string, string>)[0] ?? "";
+  const id = decodeURIComponent(raw);
+  if (!OBJECT_ID_RE.test(id) || id.includes("..")) {
+    res.status(400).json({ error: "Invalid object id" });
+    return;
+  }
   try {
     const file = await storage.getObjectEntityFile(`/objects/${id}`);
     const allowed = await storage.canAccessObjectEntity({

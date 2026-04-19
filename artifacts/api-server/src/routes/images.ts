@@ -1,9 +1,12 @@
 import { Router, type IRouter, type Request, type Response } from "express";
 import OpenAI from "openai";
 import { randomUUID } from "crypto";
+import { eq, and } from "drizzle-orm";
+import { db, coursesTable } from "@workspace/db";
 import { objectStorageClient, ObjectStorageService } from "../lib/objectStorage";
 import { setObjectAclPolicy } from "../lib/objectAcl";
 import { requireAuth } from "../lib/auth";
+import { enforceAiQuota, recordAiUsage } from "../lib/billing";
 
 const router: IRouter = Router();
 const storage = new ObjectStorageService();
@@ -20,9 +23,9 @@ function getClient(): OpenAI {
   return _openai;
 }
 
-router.post("/images/generate", requireAuth, async (req: Request, res: Response) => {
+router.post("/images/generate", requireAuth, enforceAiQuota, async (req: Request, res: Response) => {
   const userId = (req as Request & { userId: string }).userId;
-  const { prompt, size } = req.body ?? {};
+  const { prompt, size, courseId } = req.body ?? {};
   if (typeof prompt !== "string" || prompt.trim().length < 3) {
     res.status(400).json({ error: "Prompt must be at least 3 characters." });
     return;
@@ -31,6 +34,20 @@ router.post("/images/generate", requireAuth, async (req: Request, res: Response)
     res.status(400).json({ error: "Prompt must be at most 1000 characters." });
     return;
   }
+  if (typeof courseId !== "string" || !courseId) {
+    res.status(400).json({ error: "courseId is required" });
+    return;
+  }
+  // Owner-only: only the course owner can spend quota / store images for it.
+  const [course] = await db
+    .select()
+    .from(coursesTable)
+    .where(and(eq(coursesTable.id, courseId), eq(coursesTable.userId, userId)));
+  if (!course) {
+    res.status(403).json({ error: "Forbidden" });
+    return;
+  }
+
   const sz: "1024x1024" | "1024x1536" | "1536x1024" =
     size === "1024x1536" || size === "1536x1024" ? size : "1024x1024";
 
@@ -49,10 +66,11 @@ router.post("/images/generate", requireAuth, async (req: Request, res: Response)
     }
     const buffer = Buffer.from(b64, "base64");
 
-    // Upload to GCS via the same path scheme as user uploads.
-    const objectId = randomUUID();
+    // Same path scheme as user uploads so reads/exports are uniform.
+    const uuid = randomUUID();
+    const objectId = `uploads/${uuid}`;
     const privateDir = storage.getPrivateObjectDir();
-    const fullPath = `${privateDir.replace(/\/+$/, "")}/uploads/${objectId}`;
+    const fullPath = `${privateDir.replace(/\/+$/, "")}/${objectId}`;
     const parts = fullPath.replace(/^\//, "").split("/");
     const bucketName = parts[0];
     const objectName = parts.slice(1).join("/");
@@ -64,6 +82,7 @@ router.post("/images/generate", requireAuth, async (req: Request, res: Response)
       metadata: { contentType: "image/png" },
     });
     await setObjectAclPolicy(file, { owner: userId, visibility: "private" });
+    await recordAiUsage(userId, "image_generate").catch(() => {});
 
     res.json({ src: `/api/objects/${objectId}`, prompt });
   } catch (err) {

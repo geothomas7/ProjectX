@@ -79,6 +79,20 @@ router.patch("/blocks/:blockId", requireAuth, async (req, res): Promise<void> =>
     res.status(400).json({ error: "content is required" });
     return;
   }
+  // Accessibility gate for image blocks: src present requires either alt text
+  // or an explicit decorative=true flag.
+  if (block.type === "image" && content && typeof content === "object") {
+    const c = content as Record<string, unknown>;
+    const src = typeof c.src === "string" ? c.src.trim() : "";
+    const alt = typeof c.alt === "string" ? c.alt.trim() : "";
+    const decorative = c.decorative === true;
+    if (src && !alt && !decorative) {
+      res.status(400).json({
+        error: "Alt text is required for images. Provide `alt` or mark the image as `decorative: true`.",
+      });
+      return;
+    }
+  }
   const [updated] = await db.update(blocksTable).set({ content }).where(eq(blocksTable.id, blockId)).returning();
   if (access.courseId) scheduleSnapshot({ courseId: access.courseId, userId, label: "Block edited" });
   res.json({ id: updated.id, pageId: updated.pageId, type: updated.type, content: updated.content, sortOrder: updated.sortOrder, createdAt: updated.createdAt, updatedAt: updated.updatedAt });

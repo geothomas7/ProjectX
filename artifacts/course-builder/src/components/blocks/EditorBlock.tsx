@@ -22,6 +22,7 @@ interface EditorBlockProps {
   block: Block;
   index: number;
   total: number;
+  courseId: string;
   onUpdate: (blockId: string, content: Record<string, unknown>) => void;
   onDelete: (blockId: string) => void;
   onMove: (blockId: string, direction: "up" | "down") => void;
@@ -254,12 +255,20 @@ function AccordionEditor({ block, onUpdate }: { block: Block; onUpdate: EditorBl
 const MAX_IMAGE_BYTES = 10 * 1024 * 1024;
 const ALLOWED_IMAGE_TYPES = new Set(["image/png", "image/jpeg", "image/jpg", "image/webp", "image/gif"]);
 
-function ImageEditor({ block, onUpdate }: { block: Block; onUpdate: EditorBlockProps["onUpdate"] }) {
+function ImageEditor({
+  block,
+  onUpdate,
+  courseId,
+}: {
+  block: Block;
+  onUpdate: EditorBlockProps["onUpdate"];
+  courseId: string;
+}) {
   const c = asImage(block.content);
   const isDecorative = ((block.content as Record<string, unknown>)?.decorative as boolean) ?? false;
   const { toast } = useToast();
   const fileInputRef = useRef<HTMLInputElement>(null);
-  const [tab, setTab] = useState<"upload" | "generate" | "url">(c.src ? "url" : "upload");
+  const [tab, setTab] = useState<"upload" | "generate" | "url">("upload");
   const [uploading, setUploading] = useState(false);
   const [generating, setGenerating] = useState(false);
   const [prompt, setPrompt] = useState("");
@@ -324,7 +333,7 @@ function ImageEditor({ block, onUpdate }: { block: Block; onUpdate: EditorBlockP
         method: "POST",
         credentials: "include",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ prompt }),
+        body: JSON.stringify({ prompt, courseId }),
       });
       if (!r.ok) throw new Error((await r.json()).error || "Generation failed");
       const { src } = await r.json();
@@ -336,13 +345,13 @@ function ImageEditor({ block, onUpdate }: { block: Block; onUpdate: EditorBlockP
     } finally {
       setGenerating(false);
     }
-  }, [prompt, toast, save]);
+  }, [prompt, toast, save, courseId]);
 
   const altMissing = !isDecorative && !c.alt.trim();
 
   return (
     <div className="space-y-3">
-      {c.src ? (
+      {c.src && (
         <div className="relative group">
           <img src={c.src} alt={c.alt} className="rounded-lg w-full max-h-[360px] object-contain border bg-muted/30" />
           <Button
@@ -350,14 +359,14 @@ function ImageEditor({ block, onUpdate }: { block: Block; onUpdate: EditorBlockP
             size="sm"
             variant="secondary"
             className="absolute top-2 right-2 opacity-0 group-hover:opacity-100 transition"
-            onClick={() => { save({ src: "" }); setUrlInput(""); setTab("upload"); }}
+            onClick={() => { save({ src: "" }); setUrlInput(""); }}
           >
             <X className="w-3 h-3 mr-1" /> Remove
           </Button>
         </div>
-      ) : (
-        <Tabs value={tab} onValueChange={(v) => setTab(v as typeof tab)}>
-          <TabsList className="grid grid-cols-3 w-full">
+      )}
+      <Tabs value={tab} onValueChange={(v) => setTab(v as typeof tab)}>
+        <TabsList className="grid grid-cols-3 w-full">
             <TabsTrigger value="upload"><Upload className="w-3.5 h-3.5 mr-1.5" />Upload</TabsTrigger>
             <TabsTrigger value="generate"><Sparkles className="w-3.5 h-3.5 mr-1.5" />Generate</TabsTrigger>
             <TabsTrigger value="url"><LinkIcon className="w-3.5 h-3.5 mr-1.5" />URL</TabsTrigger>
@@ -428,7 +437,6 @@ function ImageEditor({ block, onUpdate }: { block: Block; onUpdate: EditorBlockP
             <p className="text-xs text-muted-foreground">External images may not be available offline in exported SCORM.</p>
           </TabsContent>
         </Tabs>
-      )}
 
       <div className="space-y-2">
         <div className="flex items-center gap-2">
@@ -475,7 +483,7 @@ function VideoPlaceholder({ block }: { block: Block }) {
   );
 }
 
-export function EditorBlock({ block, index, total, onUpdate, onDelete, onMove }: EditorBlockProps) {
+export function EditorBlock({ block, index, total, courseId, onUpdate, onDelete, onMove }: EditorBlockProps) {
   const {
     attributes,
     listeners,

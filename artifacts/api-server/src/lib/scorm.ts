@@ -539,12 +539,15 @@ function nextPage() {
 async function fetchImageBytes(
   src: string,
 ): Promise<{ buffer: Buffer; contentType: string } | null> {
-  // Internal object reference: /api/objects/<id> or /objects/<id>
-  const objMatch = src.match(/\/(?:api\/)?objects\/([^/?#]+)/);
+  // Internal object reference: /api/objects/<id...> or /objects/<id...>
+  // (id may be multi-segment, e.g. "uploads/<uuid>").
+  const objMatch = src.match(/\/(?:api\/)?objects\/([^?#]+)/);
   if (objMatch) {
     try {
+      const id = decodeURIComponent(objMatch[1]).replace(/\/+$/, "");
+      if (id.includes("..")) return null;
       const storage = new ObjectStorageService();
-      const file = await storage.getObjectEntityFile(`/objects/${objMatch[1]}`);
+      const file = await storage.getObjectEntityFile(`/objects/${id}`);
       const [metadata] = await file.getMetadata();
       const [buffer] = await file.download();
       return {
