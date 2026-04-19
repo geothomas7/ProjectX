@@ -279,6 +279,21 @@ function ImageEditor({
   const save = (patch: Record<string, unknown>) =>
     onUpdate(block.id, { ...(block.content as object), ...patch });
 
+  const persistSrc = (src: string) => {
+    const current = block.content as Record<string, unknown>;
+    const hasAlt = typeof current.alt === "string" && (current.alt as string).trim().length > 0;
+    const isDec = (current.decorative as boolean) ?? false;
+    const patch: Record<string, unknown> = { src };
+    if (!hasAlt && !isDec) {
+      patch.decorative = true;
+      toast({
+        title: "Image saved as decorative",
+        description: "Add alt text and uncheck 'Decorative' for accessibility.",
+      });
+    }
+    save(patch);
+  };
+
   const handleUpload = useCallback(async (file: File) => {
     if (!ALLOWED_IMAGE_TYPES.has(file.type.toLowerCase())) {
       toast({ title: "Unsupported file type", description: "Use PNG, JPEG, WebP, or GIF." });
@@ -313,7 +328,7 @@ function ImageEditor({
       if (!fin.ok) {
         throw new Error((await fin.json().catch(() => ({}))).error || "Upload validation failed");
       }
-      save({ src });
+      persistSrc(src);
       setUrlInput(src);
       setTab("url");
     } catch (err) {
@@ -338,7 +353,7 @@ function ImageEditor({
       });
       if (!r.ok) throw new Error((await r.json()).error || "Generation failed");
       const { src } = await r.json();
-      save({ src });
+      persistSrc(src);
       setUrlInput(src);
       setTab("url");
     } catch (err) {
