@@ -5,9 +5,8 @@ import {
   coursesTable,
   modulesTable,
   pagesTable,
-  blocksTable,
 } from "@workspace/db";
-import { and, asc, desc, eq, gte, sql } from "drizzle-orm";
+import { and, asc, eq, gte } from "drizzle-orm";
 import { requireAuth } from "../../lib/auth";
 
 const router: IRouter = Router();
@@ -257,5 +256,3 @@ router.get("/courses/:id/analytics", requireAuth, async (req, res): Promise<void
 
 export default router;
 
-// Avoid "unused import" warnings for symbols kept for future use.
-void desc; void blocksTable; void sql;

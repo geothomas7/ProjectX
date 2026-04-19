@@ -238,7 +238,16 @@ export default function Preview() {
               ) : (
                 <div className="space-y-8 pb-20">
                   {blocks.map((block: Block) => (
-                    <PreviewBlock key={block.id} block={block} />
+                    <PreviewBlock
+                      key={block.id}
+                      block={block}
+                      onQuizAnswer={({ blockId, correct, selectedIndex }) =>
+                        fireEvent("quiz_answer", {
+                          pageId: activePageId ?? undefined,
+                          payload: { blockId, correct, selectedIndex },
+                        })
+                      }
+                    />
                   ))}
                 </div>
               )}

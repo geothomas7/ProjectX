@@ -564,6 +564,15 @@ export default function Editor() {
             variant="outline"
             size="sm"
             className="gap-1.5"
+            onClick={() => setLocation(`/course/${id}/analytics`)}
+            data-testid="button-analytics"
+          >
+            <BarChart3 className="w-4 h-4" aria-hidden="true" /> <span className="hidden sm:inline">Analytics</span>
+          </Button>
+          <Button
+            variant="outline"
+            size="sm"
+            className="gap-1.5"
             onClick={() => window.open(`/preview/${id}`, "_blank")}
             aria-label="Preview course in new tab"
           >

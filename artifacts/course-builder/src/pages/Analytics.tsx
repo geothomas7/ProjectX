@@ -152,18 +152,22 @@ export default function Analytics() {
                 ) : (
                   <div className="w-full h-72" aria-label="Drop-off bar chart" data-testid="dropoff-chart">
                     <ResponsiveContainer width="100%" height="100%">
-                      <BarChart data={data.dropOff.map((d: CourseAnalyticsDropOffItem, i: number) => ({
-                        name: `${i + 1}. ${d.pageTitle}`,
-                        reached: Math.round((d.reachedRate ?? 0) * 100),
-                      }))} margin={{ top: 8, right: 16, left: 0, bottom: 8 }}>
+                      <BarChart
+                        layout="vertical"
+                        data={data.dropOff.map((d: CourseAnalyticsDropOffItem, i: number) => ({
+                          name: `${i + 1}. ${d.pageTitle}`,
+                          reached: Math.round((d.reachedRate ?? 0) * 100),
+                        }))}
+                        margin={{ top: 8, right: 24, left: 8, bottom: 8 }}
+                      >
                         <CartesianGrid strokeDasharray="3 3" className="stroke-muted" />
-                        <XAxis dataKey="name" tick={{ fontSize: 11 }} interval={0} angle={-15} textAnchor="end" height={60} />
-                        <YAxis domain={[0, 100]} tickFormatter={(v) => `${v}%`} tick={{ fontSize: 11 }} />
+                        <XAxis type="number" domain={[0, 100]} tickFormatter={(v) => `${v}%`} tick={{ fontSize: 11 }} />
+                        <YAxis type="category" dataKey="name" width={180} tick={{ fontSize: 11 }} interval={0} />
                         <Tooltip
                           formatter={(value: number) => [`${value}%`, "Reached"]}
                           contentStyle={{ background: "hsl(var(--card))", border: "1px solid hsl(var(--border))", borderRadius: 8 }}
                         />
-                        <Bar dataKey="reached" fill="hsl(var(--primary))" radius={[4, 4, 0, 0]} />
+                        <Bar dataKey="reached" fill="hsl(var(--primary))" radius={[0, 4, 4, 0]} />
                       </BarChart>
                     </ResponsiveContainer>
                   </div>
@@ -187,6 +191,7 @@ export default function Analytics() {
                     <Table>
                       <TableHeader>
                         <TableRow>
+                          <TableHead>Session</TableHead>
                           <TableHead>Started</TableHead>
                           <TableHead>Duration</TableHead>
                           <TableHead>Last page</TableHead>
@@ -197,6 +202,9 @@ export default function Analytics() {
                       <TableBody>
                         {data.recentSessions.map((s: CourseAnalyticsRecentSessionsItem) => (
                           <TableRow key={s.sessionId} data-testid="session-row">
+                            <TableCell className="text-xs font-mono text-muted-foreground" title={s.sessionId}>
+                              {s.sessionId.length > 8 ? `${s.sessionId.slice(0, 8)}…` : s.sessionId}
+                            </TableCell>
                             <TableCell className="text-sm whitespace-nowrap">{formatDate(s.startedAt)}</TableCell>
                             <TableCell className="text-sm">{formatDuration(s.durationSeconds)}</TableCell>
                             <TableCell className="text-sm max-w-xs truncate">{s.lastPageTitle ?? "—"}</TableCell>

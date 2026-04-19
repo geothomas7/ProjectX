@@ -8,13 +8,21 @@ import { CheckCircle, X, PlayCircle } from "lucide-react";
 import type { Block } from "@workspace/api-client-react";
 import { asText, asCallout, asQuiz, asScenario, asAccordion, asImage, asVideo, getOptionText } from "./types";
 
-function QuizPreview({ block }: { block: Block }) {
+function QuizPreview({ block, onAnswer }: { block: Block; onAnswer?: (info: { blockId: string; correct: boolean; selectedIndex: number }) => void }) {
   const content = asQuiz(block.content);
   const [selected, setSelected] = useState<string>("");
   const [submitted, setSubmitted] = useState(false);
 
   const correctIdx = content.correctAnswerIndex;
   const isCorrect = submitted && selected === String(correctIdx);
+
+  const handleSubmit = () => {
+    setSubmitted(true);
+    if (selected !== "") {
+      const idx = Number(selected);
+      onAnswer?.({ blockId: block.id, correct: idx === correctIdx, selectedIndex: idx });
+    }
+  };
 
   return (
     <div className="bg-card border rounded-xl p-6 shadow-sm my-6">
@@ -45,7 +53,7 @@ function QuizPreview({ block }: { block: Block }) {
       </RadioGroup>
       <div className="mt-6">
         {!submitted ? (
-          <Button onClick={() => setSubmitted(true)} disabled={!selected}>Submit Answer</Button>
+          <Button onClick={handleSubmit} disabled={!selected}>Submit Answer</Button>
         ) : (
           <div className={`p-4 rounded-lg ${isCorrect ? "bg-success/10 border border-success/20" : "bg-destructive/10 border border-destructive/20"}`}>
             <p className="font-bold flex items-center gap-2 mb-1">
@@ -124,9 +132,10 @@ function ScenarioPreview({ block }: { block: Block }) {
 
 interface PreviewBlockProps {
   block: Block;
+  onQuizAnswer?: (info: { blockId: string; correct: boolean; selectedIndex: number }) => void;
 }
 
-export function PreviewBlock({ block }: PreviewBlockProps) {
+export function PreviewBlock({ block, onQuizAnswer }: PreviewBlockProps) {
   switch (block.type) {
     case "text": {
       const c = asText(block.content);
@@ -172,7 +181,7 @@ export function PreviewBlock({ block }: PreviewBlockProps) {
       );
     }
     case "quiz":
-      return <QuizPreview block={block} />;
+      return <QuizPreview block={block} onAnswer={onQuizAnswer} />;
     case "scenario":
       return <ScenarioPreview block={block} />;
     case "accordion": {
