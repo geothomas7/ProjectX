@@ -1,4 +1,46 @@
 import JSZip from "jszip";
+import dns from "dns/promises";
+import net from "net";
+import { objectStorageClient, ObjectStorageService } from "./objectStorage";
+
+const MAX_FETCH_BYTES = 10 * 1024 * 1024;
+
+function isPrivateIp(ip: string): boolean {
+  if (net.isIPv4(ip)) {
+    const [a, b] = ip.split(".").map(Number);
+    if (a === 10) return true;
+    if (a === 127) return true;
+    if (a === 0) return true;
+    if (a === 169 && b === 254) return true;
+    if (a === 172 && b >= 16 && b <= 31) return true;
+    if (a === 192 && b === 168) return true;
+    if (a >= 224) return true; // multicast / reserved
+    return false;
+  }
+  if (net.isIPv6(ip)) {
+    const lower = ip.toLowerCase();
+    if (lower === "::1" || lower === "::") return true;
+    if (lower.startsWith("fc") || lower.startsWith("fd")) return true; // ULA
+    if (lower.startsWith("fe80")) return true; // link-local
+    if (lower.startsWith("::ffff:")) {
+      const v4 = lower.slice(7);
+      if (net.isIPv4(v4)) return isPrivateIp(v4);
+    }
+    return false;
+  }
+  return true; // unknown family => treat as unsafe
+}
+
+async function isPublicHostname(hostname: string): Promise<boolean> {
+  if (net.isIP(hostname)) return !isPrivateIp(hostname);
+  try {
+    const records = await dns.lookup(hostname, { all: true });
+    if (records.length === 0) return false;
+    return records.every(r => !isPrivateIp(r.address));
+  } catch {
+    return false;
+  }
+}
 
 interface ScormBlock {
   id: string;
@@ -32,6 +74,34 @@ interface ScormPackageOptions {
 
 export async function buildScormPackage(opts: ScormPackageOptions): Promise<Buffer> {
   const zip = new JSZip();
+  const mediaFolder = zip.folder("media");
+
+  // Walk all image blocks, download bytes, embed in /media/, rewrite src.
+  const imageCache = new Map<string, string>(); // original src -> media/<file>
+  for (const m of opts.modules) {
+    for (const p of m.pages) {
+      for (const b of p.blocks) {
+        if (b.type !== "image") continue;
+        const c = (b.content ?? {}) as Record<string, unknown>;
+        const original =
+          (typeof c.src === "string" && c.src) ||
+          (typeof c.url === "string" && c.url) ||
+          "";
+        if (!original) continue;
+        if (imageCache.has(original)) continue;
+        try {
+          const fetched = await fetchImageBytes(original);
+          if (!fetched) continue;
+          const ext = extFromContentType(fetched.contentType);
+          const filename = `img-${imageCache.size + 1}${ext}`;
+          mediaFolder?.file(filename, fetched.buffer);
+          imageCache.set(original, `media/${filename}`);
+        } catch {
+          // leave original src in place if download fails
+        }
+      }
+    }
+  }
 
   const contentData = {
     courseId: opts.courseId,
@@ -45,11 +115,26 @@ export async function buildScormPackage(opts: ScormPackageOptions): Promise<Buff
       pages: m.pages.map(p => ({
         id: p.id,
         title: p.title,
-        blocks: p.blocks.map(b => ({
-          id: b.id,
-          type: b.type,
-          content: b.content,
-        })),
+        blocks: p.blocks.map(b => {
+          if (b.type === "image") {
+            const c = (b.content ?? {}) as Record<string, unknown>;
+            const original =
+              (typeof c.src === "string" && c.src) ||
+              (typeof c.url === "string" && c.url) ||
+              "";
+            const localPath = imageCache.get(original);
+            return {
+              id: b.id,
+              type: b.type,
+              content: {
+                ...c,
+                src: localPath ?? original,
+                url: localPath ?? original,
+              },
+            };
+          }
+          return { id: b.id, type: b.type, content: b.content };
+        }),
       })),
     })),
   };
@@ -449,6 +534,82 @@ function nextPage() {
 </script>
 </body>
 </html>`;
+}
+
+async function fetchImageBytes(
+  src: string,
+): Promise<{ buffer: Buffer; contentType: string } | null> {
+  // Internal object reference: /api/objects/<id> or /objects/<id>
+  const objMatch = src.match(/\/(?:api\/)?objects\/([^/?#]+)/);
+  if (objMatch) {
+    try {
+      const storage = new ObjectStorageService();
+      const file = await storage.getObjectEntityFile(`/objects/${objMatch[1]}`);
+      const [metadata] = await file.getMetadata();
+      const [buffer] = await file.download();
+      return {
+        buffer,
+        contentType:
+          (metadata.contentType as string) || "application/octet-stream",
+      };
+    } catch {
+      return null;
+    }
+  }
+  // GCS direct — only allow our private object dir prefix to avoid
+  // exfiltrating arbitrary objects the service account can see.
+  if (src.startsWith("https://storage.googleapis.com/")) {
+    try {
+      const storage = new ObjectStorageService();
+      const allowedPrefix = storage.getPrivateObjectDir().replace(/\/+$/, "") + "/";
+      const u = new URL(src);
+      if (!u.pathname.startsWith(allowedPrefix)) return null;
+      const parts = u.pathname.replace(/^\//, "").split("/");
+      const bucketName = parts[0];
+      const objectName = parts.slice(1).join("/");
+      const file = objectStorageClient.bucket(bucketName).file(objectName);
+      const [metadata] = await file.getMetadata();
+      const [buffer] = await file.download();
+      return {
+        buffer,
+        contentType:
+          (metadata.contentType as string) || "application/octet-stream",
+      };
+    } catch {
+      return null;
+    }
+  }
+  // Plain HTTPS only, with SSRF guard + size cap.
+  if (/^https:\/\//i.test(src)) {
+    try {
+      const u = new URL(src);
+      if (!(await isPublicHostname(u.hostname))) return null;
+      const r = await fetch(src, {
+        signal: AbortSignal.timeout(10_000),
+        redirect: "error",
+      });
+      if (!r.ok) return null;
+      const ct = r.headers.get("content-type") || "application/octet-stream";
+      const declared = Number(r.headers.get("content-length") ?? "0");
+      if (declared > MAX_FETCH_BYTES) return null;
+      const ab = await r.arrayBuffer();
+      if (ab.byteLength > MAX_FETCH_BYTES) return null;
+      return { buffer: Buffer.from(ab), contentType: ct };
+    } catch {
+      return null;
+    }
+  }
+  return null;
+}
+
+function extFromContentType(ct: string): string {
+  const lower = ct.toLowerCase();
+  if (lower.includes("png")) return ".png";
+  if (lower.includes("jpeg") || lower.includes("jpg")) return ".jpg";
+  if (lower.includes("webp")) return ".webp";
+  if (lower.includes("gif")) return ".gif";
+  if (lower.includes("svg")) return ".svg";
+  return ".bin";
 }
 
 function escapeXml(str: string): string {

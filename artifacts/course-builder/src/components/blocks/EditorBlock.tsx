@@ -6,7 +6,10 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Separator } from "@/components/ui/separator";
-import { ArrowUp, ArrowDown, Trash2, GripVertical, CheckSquare, PlayCircle, ChevronDown, ChevronUp, Video } from "lucide-react";
+import { ArrowUp, ArrowDown, Trash2, GripVertical, CheckSquare, PlayCircle, ChevronDown, ChevronUp, Video, Upload, Sparkles, Link as LinkIcon, Loader2, X } from "lucide-react";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Checkbox } from "@/components/ui/checkbox";
+import { useToast } from "@/hooks/use-toast";
 import type { Block, BlockType } from "@workspace/api-client-react";
 import {
   asText, asCallout, asQuiz, asScenario, asAccordion, asImage, asVideo, getOptionText,
@@ -248,31 +251,214 @@ function AccordionEditor({ block, onUpdate }: { block: Block; onUpdate: EditorBl
   );
 }
 
+const MAX_IMAGE_BYTES = 10 * 1024 * 1024;
+const ALLOWED_IMAGE_TYPES = new Set(["image/png", "image/jpeg", "image/jpg", "image/webp", "image/gif"]);
+
 function ImageEditor({ block, onUpdate }: { block: Block; onUpdate: EditorBlockProps["onUpdate"] }) {
   const c = asImage(block.content);
-  const save = (patch: Partial<typeof c>) => onUpdate(block.id, { ...block.content as object, ...patch });
+  const isDecorative = ((block.content as Record<string, unknown>)?.decorative as boolean) ?? false;
+  const { toast } = useToast();
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const [tab, setTab] = useState<"upload" | "generate" | "url">(c.src ? "url" : "upload");
+  const [uploading, setUploading] = useState(false);
+  const [generating, setGenerating] = useState(false);
+  const [prompt, setPrompt] = useState("");
+  const [urlInput, setUrlInput] = useState(c.src);
+  const [dragActive, setDragActive] = useState(false);
+
+  const save = (patch: Record<string, unknown>) =>
+    onUpdate(block.id, { ...(block.content as object), ...patch });
+
+  const handleUpload = useCallback(async (file: File) => {
+    if (!ALLOWED_IMAGE_TYPES.has(file.type.toLowerCase())) {
+      toast({ title: "Unsupported file type", description: "Use PNG, JPEG, WebP, or GIF." });
+      return;
+    }
+    if (file.size > MAX_IMAGE_BYTES) {
+      toast({ title: "File too large", description: "Maximum size is 10 MB." });
+      return;
+    }
+    setUploading(true);
+    try {
+      const r = await fetch("/api/uploads/url", {
+        method: "POST",
+        credentials: "include",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ contentType: file.type, size: file.size }),
+      });
+      if (!r.ok) throw new Error((await r.json()).error || "Failed to get upload URL");
+      const { uploadURL, src } = await r.json();
+      const put = await fetch(uploadURL, {
+        method: "PUT",
+        headers: { "Content-Type": file.type },
+        body: file,
+      });
+      if (!put.ok) throw new Error(`Upload failed (${put.status})`);
+      const fin = await fetch("/api/uploads/finalize", {
+        method: "POST",
+        credentials: "include",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ src }),
+      });
+      if (!fin.ok) {
+        throw new Error((await fin.json().catch(() => ({}))).error || "Upload validation failed");
+      }
+      save({ src });
+      setUrlInput(src);
+      setTab("url");
+    } catch (err) {
+      toast({ title: "Upload failed", description: err instanceof Error ? err.message : "Unknown error" });
+    } finally {
+      setUploading(false);
+    }
+  }, [toast, save]);
+
+  const handleGenerate = useCallback(async () => {
+    if (prompt.trim().length < 3) {
+      toast({ title: "Prompt too short", description: "Describe the image in at least 3 characters." });
+      return;
+    }
+    setGenerating(true);
+    try {
+      const r = await fetch("/api/images/generate", {
+        method: "POST",
+        credentials: "include",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ prompt }),
+      });
+      if (!r.ok) throw new Error((await r.json()).error || "Generation failed");
+      const { src } = await r.json();
+      save({ src });
+      setUrlInput(src);
+      setTab("url");
+    } catch (err) {
+      toast({ title: "Generation failed", description: err instanceof Error ? err.message : "Unknown error" });
+    } finally {
+      setGenerating(false);
+    }
+  }, [prompt, toast, save]);
+
+  const altMissing = !isDecorative && !c.alt.trim();
 
   return (
-    <div className="space-y-2">
+    <div className="space-y-3">
       {c.src ? (
-        <img src={c.src} alt={c.alt} className="rounded-lg w-full max-h-[360px] object-cover border" />
-      ) : (
-        <div className="h-40 rounded-lg border-2 border-dashed flex items-center justify-center text-muted-foreground text-sm">
-          Image placeholder — URL editing not available in MVP
+        <div className="relative group">
+          <img src={c.src} alt={c.alt} className="rounded-lg w-full max-h-[360px] object-contain border bg-muted/30" />
+          <Button
+            type="button"
+            size="sm"
+            variant="secondary"
+            className="absolute top-2 right-2 opacity-0 group-hover:opacity-100 transition"
+            onClick={() => { save({ src: "" }); setUrlInput(""); setTab("upload"); }}
+          >
+            <X className="w-3 h-3 mr-1" /> Remove
+          </Button>
         </div>
+      ) : (
+        <Tabs value={tab} onValueChange={(v) => setTab(v as typeof tab)}>
+          <TabsList className="grid grid-cols-3 w-full">
+            <TabsTrigger value="upload"><Upload className="w-3.5 h-3.5 mr-1.5" />Upload</TabsTrigger>
+            <TabsTrigger value="generate"><Sparkles className="w-3.5 h-3.5 mr-1.5" />Generate</TabsTrigger>
+            <TabsTrigger value="url"><LinkIcon className="w-3.5 h-3.5 mr-1.5" />URL</TabsTrigger>
+          </TabsList>
+          <TabsContent value="upload" className="mt-2">
+            <div
+              onDragOver={(e) => { e.preventDefault(); setDragActive(true); }}
+              onDragLeave={() => setDragActive(false)}
+              onDrop={(e) => {
+                e.preventDefault();
+                setDragActive(false);
+                const file = e.dataTransfer.files?.[0];
+                if (file) handleUpload(file);
+              }}
+              className={`h-40 rounded-lg border-2 border-dashed flex flex-col items-center justify-center gap-2 cursor-pointer transition ${dragActive ? "border-primary bg-primary/5" : "border-border hover:border-primary/50"}`}
+              onClick={() => fileInputRef.current?.click()}
+            >
+              {uploading ? (
+                <><Loader2 className="w-6 h-6 animate-spin text-muted-foreground" /><p className="text-xs text-muted-foreground">Uploading…</p></>
+              ) : (
+                <>
+                  <Upload className="w-6 h-6 text-muted-foreground" />
+                  <p className="text-sm">Click or drag an image here</p>
+                  <p className="text-xs text-muted-foreground">PNG, JPEG, WebP, GIF · up to 10 MB</p>
+                </>
+              )}
+              <input
+                ref={fileInputRef}
+                type="file"
+                accept="image/png,image/jpeg,image/webp,image/gif"
+                className="hidden"
+                onChange={(e) => {
+                  const file = e.target.files?.[0];
+                  if (file) handleUpload(file);
+                  e.target.value = "";
+                }}
+              />
+            </div>
+          </TabsContent>
+          <TabsContent value="generate" className="mt-2 space-y-2">
+            <Textarea
+              placeholder="Describe the image you want… e.g. 'A diverse team in a modern office reviewing data on a large screen, photorealistic, soft natural light'"
+              value={prompt}
+              onChange={(e) => setPrompt(e.target.value)}
+              rows={3}
+              className="text-sm"
+              disabled={generating}
+            />
+            <Button
+              type="button"
+              size="sm"
+              onClick={handleGenerate}
+              disabled={generating || prompt.trim().length < 3}
+              className="w-full"
+            >
+              {generating ? <><Loader2 className="w-3.5 h-3.5 mr-1.5 animate-spin" />Generating…</> : <><Sparkles className="w-3.5 h-3.5 mr-1.5" />Generate image</>}
+            </Button>
+            <p className="text-xs text-muted-foreground">Generation takes 10–20 seconds. The image is saved to your course library.</p>
+          </TabsContent>
+          <TabsContent value="url" className="mt-2 space-y-2">
+            <Input
+              placeholder="https://example.com/image.png"
+              value={urlInput}
+              onChange={(e) => setUrlInput(e.target.value)}
+              onBlur={() => { if (urlInput !== c.src) save({ src: urlInput.trim() }); }}
+              className="text-sm"
+            />
+            <p className="text-xs text-muted-foreground">External images may not be available offline in exported SCORM.</p>
+          </TabsContent>
+        </Tabs>
       )}
-      <Input
-        placeholder="Alt text (for accessibility)"
-        value={c.alt}
-        onChange={(e) => save({ alt: e.target.value })}
-        className="text-sm"
-      />
-      <Input
-        placeholder="Caption (optional)"
-        value={c.caption ?? ""}
-        onChange={(e) => save({ caption: e.target.value })}
-        className="text-sm text-center text-muted-foreground border-none shadow-none"
-      />
+
+      <div className="space-y-2">
+        <div className="flex items-center gap-2">
+          <Checkbox
+            id={`dec-${block.id}`}
+            checked={isDecorative}
+            onCheckedChange={(v) => save({ decorative: !!v, ...(v ? { alt: "" } : {}) })}
+          />
+          <Label htmlFor={`dec-${block.id}`} className="text-xs cursor-pointer">
+            Decorative image (no alt text needed)
+          </Label>
+        </div>
+        {!isDecorative && (
+          <Input
+            placeholder="Alt text (required for accessibility) *"
+            value={c.alt}
+            onChange={(e) => save({ alt: e.target.value })}
+            className={`text-sm ${altMissing && c.src ? "border-destructive" : ""}`}
+          />
+        )}
+        {altMissing && c.src && (
+          <p className="text-xs text-destructive">Alt text is required so screen readers can describe this image.</p>
+        )}
+        <Input
+          placeholder="Caption (optional)"
+          value={c.caption ?? ""}
+          onChange={(e) => save({ caption: e.target.value })}
+          className="text-sm text-center text-muted-foreground border-none shadow-none"
+        />
+      </div>
     </div>
   );
 }

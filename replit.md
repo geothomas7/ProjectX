@@ -79,6 +79,18 @@ Block components live in `artifacts/course-builder/src/components/blocks/`:
 
 Every course-scoped route verifies the chain `course.userId === req.userId` before any read/write on nested resources (modules, pages, blocks). Pages and blocks routes verify the full parent chain to prevent IDOR.
 
+### Image blocks (Task #15)
+
+Images live in GCS via the object-storage skill, addressed as `/api/objects/<id>` (rewritten to local `media/` paths during SCORM export).
+
+- **Routes** (`routes/uploads.ts`, `routes/images.ts`, all auth-gated):
+  - `POST /api/uploads/url` → presigned PUT URL + `src` (claimed `contentType`/`size` validated against allowlist + 10 MB).
+  - `POST /api/uploads/finalize` → re-reads stored object metadata, enforces real size + content-type, deletes invalid uploads, then `setObjectAclPolicy({ owner: userId, visibility: "private" })`. Client must call this after a successful PUT or the object is unreadable.
+  - `POST /api/images/generate` → OpenAI `gpt-image-1`, server saves bytes via `objectStorageClient` and sets ACL inline.
+  - `GET /api/objects/:id` → requires auth + `canAccessObjectEntity(READ)` against the stored ACL policy.
+- **SCORM exporter** (`lib/scorm.ts`) walks image blocks and bundles bytes under `/media/img-N.<ext>`, rewriting both `src` and `url`. Downloader supports three sources: internal `/api/objects/<id>` (storage SDK), GCS direct URLs **restricted to the configured `PRIVATE_OBJECT_DIR` prefix**, and arbitrary HTTPS URLs **with SSRF guard** (DNS-resolves the hostname, blocks loopback/private/link-local/multicast IPv4+IPv6 ranges, disallows redirects, caps response at 10 MB).
+- **Editor UI** (`components/blocks/EditorBlock.tsx → ImageEditor`): three tabs (Upload/Generate/URL), drag-drop, decorative checkbox, required-alt-text validation.
+
 ## Course Builder Refinements (Task 6)
 
 The CourseAI app applies Replit-philosophy refinements:

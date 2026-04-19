@@ -8,6 +8,8 @@ import blocksRouter from "./blocks";
 import billingRouter from "./billing";
 import adminRouter from "./admin";
 import eventsRouter from "./events";
+import uploadsRouter from "./uploads";
+import imagesRouter from "./images";
 
 const router: IRouter = Router();
 
@@ -20,5 +22,7 @@ router.use(blocksRouter);
 router.use(billingRouter);
 router.use(adminRouter);
 router.use(eventsRouter);
+router.use(uploadsRouter);
+router.use(imagesRouter);
 
 export default router;
