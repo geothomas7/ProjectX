@@ -82,7 +82,7 @@ router.post("/images/generate", requireAuth, enforceAiQuota, async (req: Request
       metadata: { contentType: "image/png" },
     });
     await setObjectAclPolicy(file, { owner: userId, visibility: "private" });
-    await recordAiUsage(userId, "image_generate").catch(() => {});
+    await recordAiUsage(userId, "generate").catch(() => {});
 
     res.json({ src: `/api/objects/${objectId}`, prompt });
   } catch (err) {
