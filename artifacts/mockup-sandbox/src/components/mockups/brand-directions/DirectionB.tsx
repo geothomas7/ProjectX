@@ -115,7 +115,7 @@ export function DirectionB() {
           <Swatch color="#D97706" label="Amber" sub="#D97706" oklch="oklch(63% 0.17 65)" surface={palette.surface} border={palette.border} />
           <Swatch color="#92400E" label="Ember" sub="#92400E" oklch="oklch(38% 0.13 50)" surface={palette.surface} border={palette.border} />
           <Swatch color="#059669" label="Sage" sub="#059669" oklch="oklch(56% 0.14 164)" surface={palette.surface} border={palette.border} />
-          <Swatch color={palette.bg} label="Sunrise" sub="#FEF8EE" oklch="oklch(97% 0.03 88)" surface={palette.surface} border={palette.border} textDark />
+          <Swatch color={palette.bg} label="Sunrise" sub="#FEF8EE" oklch="oklch(97% 0.03 88)" surface={palette.surface} border={palette.border} />
         </div>
 
         <div style={{ marginTop: 20 }}>
@@ -162,7 +162,7 @@ export function DirectionB() {
             </div>
             <div>
               <div style={{ fontSize: 11, color: palette.textFaint, letterSpacing: "0.1em", textTransform: "uppercase", marginBottom: 4 }}>Button · 14px 700</div>
-              <div style={{ display: "inline-block", background: palette.primary, color: "#FEF8EE", fontFamily: "'Plus Jakarta Sans', sans-serif", fontSize: 14, fontWeight: 700, padding: "7px 18px", borderRadius: 8 }}>
+              <div style={{ display: "inline-block", background: palette.primary, color: "#1C1917", fontFamily: "'Plus Jakarta Sans', sans-serif", fontSize: 14, fontWeight: 700, padding: "7px 18px", borderRadius: 8 }}>
                 Create your first course →
               </div>
             </div>
@@ -225,7 +225,7 @@ function SectionLabel({ children, color }: { children: React.ReactNode; color: s
   return <div style={{ fontFamily: "'Plus Jakarta Sans', sans-serif", fontSize: 11, letterSpacing: "0.14em", textTransform: "uppercase", color, fontWeight: 600 }}>{children}</div>;
 }
 
-function Swatch({ color, label, sub, oklch, textDark, surface, border }: { color: string; label: string; sub: string; oklch: string; textDark?: boolean; surface: string; border: string }) {
+function Swatch({ color, label, sub, oklch, surface, border }: { color: string; label: string; sub: string; oklch: string; surface: string; border: string }) {
   return (
     <div style={{ borderRadius: 10, overflow: "hidden", border: `1px solid ${border}` }}>
       <div style={{ background: color, height: 64 }} />

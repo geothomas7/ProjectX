@@ -113,7 +113,7 @@ export function DirectionA() {
           <Swatch color={palette.primary} label="Forest" sub="#1E3A2F" oklch="oklch(22% 0.07 155)" />
           <Swatch color={palette.primaryLight} label="Canopy" sub="#2E5544" oklch="oklch(32% 0.07 155)" />
           <Swatch color={palette.accent} label="Terracotta" sub="#B85C38" oklch="oklch(49% 0.13 38)" />
-          <Swatch color={palette.bg} label="Parchment" sub="#F7F0E6" oklch="oklch(93% 0.02 75)" textDark />
+          <Swatch color={palette.bg} label="Parchment" sub="#F7F0E6" oklch="oklch(93% 0.02 75)" />
         </div>
 
         {/* Neutral ramp */}
@@ -143,10 +143,10 @@ export function DirectionA() {
 
         {/* WCAG note */}
         <div style={{ marginTop: 12, display: "flex", gap: 12 }}>
-          <ContrastBadge fg={palette.text} bg={palette.bg} ratio="13.1:1" label="Body text" pass />
-          <ContrastBadge fg={palette.primary} bg={palette.bg} ratio="10.9:1" label="Primary on bg" pass />
-          <ContrastBadge fg={palette.accentText} bg={palette.bg} ratio="7.8:1" label="Accent text †" pass />
-          <ContrastBadge fg="#fff" bg={palette.primary} ratio="12.3:1" label="White on primary" pass />
+          <ContrastBadge ratio="13.1:1" label="Body text" pass />
+          <ContrastBadge ratio="10.9:1" label="Primary on bg" pass />
+          <ContrastBadge ratio="7.8:1" label="Accent text †" pass />
+          <ContrastBadge ratio="12.3:1" label="White on primary" pass />
         </div>
       </div>
 
@@ -250,7 +250,7 @@ function SectionLabel({ children }: { children: React.ReactNode }) {
   );
 }
 
-function Swatch({ color, label, sub, oklch, textDark }: { color: string; label: string; sub: string; oklch: string; textDark?: boolean }) {
+function Swatch({ color, label, sub, oklch }: { color: string; label: string; sub: string; oklch: string }) {
   return (
     <div style={{ borderRadius: 10, overflow: "hidden", border: "1px solid rgba(0,0,0,0.08)" }}>
       <div style={{ background: color, height: 64 }} />
@@ -263,7 +263,7 @@ function Swatch({ color, label, sub, oklch, textDark }: { color: string; label: 
   );
 }
 
-function ContrastBadge({ fg, bg, ratio, label, pass }: { fg: string; bg: string; ratio: string; label: string; pass: boolean }) {
+function ContrastBadge({ ratio, label, pass }: { ratio: string; label: string; pass: boolean }) {
   return (
     <div style={{ display: "flex", alignItems: "center", gap: 6, background: "#EFE6D8", borderRadius: 6, padding: "5px 10px", border: "1px solid #D8CABC" }}>
       <span style={{ width: 10, height: 10, borderRadius: 2, background: pass ? "#2E5544" : "#B85C38", display: "inline-block" }} />

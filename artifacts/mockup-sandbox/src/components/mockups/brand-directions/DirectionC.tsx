@@ -127,7 +127,7 @@ export function DirectionC() {
           <Swatch color={palette.primary} label="Slate Blue" sub="#2B4B6F" oklch="oklch(32% 0.09 250)" />
           <Swatch color={palette.primaryLight} label="Horizon" sub="#3D6591" oklch="oklch(42% 0.09 250)" />
           <Swatch color={palette.accent} label="Warmth" sub="#C47A2E" oklch="oklch(57% 0.13 65)" />
-          <Swatch color={palette.bg} label="Stone" sub="#F6F5F3" oklch="oklch(96% 0.005 80)" textDark />
+          <Swatch color={palette.bg} label="Stone" sub="#F6F5F3" oklch="oklch(96% 0.005 80)" />
         </div>
 
         <div style={{ marginTop: 20 }}>
@@ -144,10 +144,10 @@ export function DirectionC() {
         </div>
 
         <div style={{ marginTop: 12, display: "flex", gap: 12, flexWrap: "wrap" }}>
-          <ContrastBadge ratio="16.1:1" label="Dark text on bg" color={palette.primary} />
-          <ContrastBadge ratio="8.2:1" label="Slate on bg" color={palette.primary} />
-          <ContrastBadge ratio="7.0:1" label="Amber text † (7A4800)" color={palette.accentText} />
-          <ContrastBadge ratio="9.0:1" label="White on slate" color={palette.primary} />
+          <ContrastBadge ratio="16.1:1" label="Dark text on bg" />
+          <ContrastBadge ratio="8.2:1" label="Slate on bg" />
+          <ContrastBadge ratio="7.0:1" label="Amber text † (7A4800)" />
+          <ContrastBadge ratio="9.0:1" label="White on slate" />
         </div>
       </div>
 
@@ -180,7 +180,7 @@ export function DirectionC() {
             </div>
             <div>
               <div style={{ fontSize: 11, color: palette.textFaint, letterSpacing: "0.1em", textTransform: "uppercase", marginBottom: 4, fontFamily: "'Inter', sans-serif" }}>Accent CTA · Amber</div>
-              <div style={{ display: "inline-flex", alignItems: "center", gap: 8, background: palette.accent, color: "#FDF8F2", fontFamily: "'DM Sans', sans-serif", fontSize: 14, fontWeight: 600, padding: "8px 20px", borderRadius: 7 }}>
+              <div style={{ display: "inline-flex", alignItems: "center", gap: 8, background: palette.accent, color: "#1A1917", fontFamily: "'DM Sans', sans-serif", fontSize: 14, fontWeight: 600, padding: "8px 20px", borderRadius: 7 }}>
                 Preview course
               </div>
             </div>
@@ -243,7 +243,7 @@ function SectionLabel({ children, color }: { children: React.ReactNode; color: s
   return <div style={{ fontFamily: "'Inter', sans-serif", fontSize: 11, letterSpacing: "0.14em", textTransform: "uppercase", color, fontWeight: 600 }}>{children}</div>;
 }
 
-function Swatch({ color, label, sub, oklch, textDark }: { color: string; label: string; sub: string; oklch: string; textDark?: boolean }) {
+function Swatch({ color, label, sub, oklch }: { color: string; label: string; sub: string; oklch: string }) {
   return (
     <div style={{ borderRadius: 10, overflow: "hidden", border: "1px solid rgba(0,0,0,0.08)" }}>
       <div style={{ background: color, height: 64 }} />
@@ -256,7 +256,7 @@ function Swatch({ color, label, sub, oklch, textDark }: { color: string; label: 
   );
 }
 
-function ContrastBadge({ ratio, label, color }: { ratio: string; label: string; color: string }) {
+function ContrastBadge({ ratio, label }: { ratio: string; label: string }) {
   return (
     <div style={{ display: "flex", alignItems: "center", gap: 6, background: "#EDECEA", borderRadius: 6, padding: "5px 10px", border: "1px solid #D6D3CF" }}>
       <span style={{ width: 10, height: 10, borderRadius: 2, background: "#2B4B6F", display: "inline-block" }} />
