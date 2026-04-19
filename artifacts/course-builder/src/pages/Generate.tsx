@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { useLocation, useParams } from "wouter";
 import { useGetCourse, useListModules } from "@workspace/api-client-react";
 import { Button } from "@/components/ui/button";
@@ -26,13 +26,11 @@ export default function Generate() {
 
   // Live status overrides applied from SSE — merged on top of polled module list.
   const [liveStatus, setLiveStatus] = useState<Record<string, string>>({});
-  const sseRef = useRef<EventSource | null>(null);
 
   useEffect(() => {
     if (!id) return;
     const url = `${apiBase}/api/courses/${id}/generate-events`;
     const es = new EventSource(url, { withCredentials: true });
-    sseRef.current = es;
     es.onmessage = (evt) => {
       try {
         const data = JSON.parse(evt.data);
@@ -42,11 +40,17 @@ export default function Generate() {
           const next: Record<string, string> = {};
           for (const m of data.modules) next[m.id] = m.status;
           setLiveStatus(next);
+          // If the server reports a pending clarifying question we don't yet
+          // know about, refetch the course immediately so the banner appears.
+          if (data.pendingClarifyingQuestion) {
+            refetchCourse();
+          }
         } else if (data.type === "clarifying-question") {
           refetchCourse();
         } else if (data.type === "complete") {
           refetch();
           refetchCourse();
+          es.close();
         }
       } catch {
         // ignore malformed payloads
@@ -57,7 +61,6 @@ export default function Generate() {
     };
     return () => {
       es.close();
-      sseRef.current = null;
     };
   }, [id, refetch, refetchCourse]);
 
