@@ -6,3 +6,9 @@ id = "4Gn9YxZ5x8ybtz5e_tnau"
 uri = "file://PROJECT_OVERVIEW.md"
 type = "text"
 title = "CourseAI — Full Project Overview"
+
+[[outputs]]
+id = "-cOz3C313MK9PkRduexQN"
+uri = "file://artifacts/course-builder/BRAND.md"
+type = "text"
+title = "Project X — Brand Identity Guidelines"
