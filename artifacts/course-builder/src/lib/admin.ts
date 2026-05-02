@@ -109,6 +109,19 @@ export type AiUsageSummary = {
     errors: number;
   }>;
   series: Array<{ day: string; costUsd: number; calls: number }>;
+  recent: Array<{
+    id: string;
+    createdAt: string;
+    userId: string;
+    userEmail: string | null;
+    taskType: string | null;
+    modelId: string | null;
+    status: string | null;
+    inputTokens: number | null;
+    outputTokens: number | null;
+    costUsd: number | null;
+    latencyMs: number | null;
+  }>;
 };
 
 export type AdminError = {
@@ -274,6 +287,20 @@ export async function admitWaitlistEntry(id: string): Promise<void> {
     await fetch(api(`/admin/waitlist/${id}/admit`), {
       method: "POST",
       credentials: "include",
+    }),
+  );
+}
+
+export async function declineWaitlistEntry(
+  id: string,
+  reason: string,
+): Promise<void> {
+  await jsonOrThrow(
+    await fetch(api(`/admin/waitlist/${id}/decline`), {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      credentials: "include",
+      body: JSON.stringify({ reason }),
     }),
   );
 }

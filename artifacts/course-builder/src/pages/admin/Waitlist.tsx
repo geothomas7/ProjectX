@@ -5,6 +5,7 @@ import {
   createWaitlistEntry,
   updateWaitlistEntry,
   admitWaitlistEntry,
+  declineWaitlistEntry,
   deleteWaitlistEntry,
   type WaitlistEntry,
 } from "@/lib/admin";
@@ -57,6 +58,7 @@ export default function AdminWaitlist() {
   const [search, setSearch] = useState("");
   const [createOpen, setCreateOpen] = useState(false);
   const [noteEditing, setNoteEditing] = useState<WaitlistEntry | null>(null);
+  const [declining, setDeclining] = useState<WaitlistEntry | null>(null);
   const qc = useQueryClient();
   const { toast } = useToast();
 
@@ -220,12 +222,8 @@ export default function AdminWaitlist() {
                             <Button
                               size="sm"
                               variant="outline"
-                              onClick={() =>
-                                updateStatus.mutate({
-                                  id: e.id,
-                                  status: "declined",
-                                })
-                              }
+                              onClick={() => setDeclining(e)}
+                              data-testid={`btn-decline-${e.id}`}
                             >
                               Decline
                             </Button>
@@ -276,7 +274,71 @@ export default function AdminWaitlist() {
           }}
         />
       )}
+
+      {declining && (
+        <DeclineDialog
+          entry={declining}
+          onClose={() => setDeclining(null)}
+          onDeclined={() => {
+            setDeclining(null);
+            toast({ title: "Entry declined" });
+            refresh();
+          }}
+        />
+      )}
     </AdminLayout>
+  );
+}
+
+function DeclineDialog({
+  entry,
+  onClose,
+  onDeclined,
+}: {
+  entry: WaitlistEntry;
+  onClose: () => void;
+  onDeclined: () => void;
+}) {
+  const { toast } = useToast();
+  const [reason, setReason] = useState("");
+  const decline = useMutation({
+    mutationFn: () => declineWaitlistEntry(entry.id, reason.trim()),
+    onSuccess: onDeclined,
+    onError: () =>
+      toast({ title: "Couldn’t decline entry", variant: "destructive" }),
+  });
+  return (
+    <Dialog open onOpenChange={(o) => !o && onClose()}>
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>Decline {entry.fullName}?</DialogTitle>
+          <DialogDescription>
+            Add a short reason. It is appended to the entry’s notes so the
+            next operator knows why we said no.
+          </DialogDescription>
+        </DialogHeader>
+        <Textarea
+          value={reason}
+          onChange={(e) => setReason(e.target.value)}
+          rows={4}
+          placeholder="e.g. Out of scope for current cohort, or wrong industry fit."
+          data-testid="input-decline-reason"
+        />
+        <DialogFooter>
+          <Button variant="outline" onClick={onClose}>
+            Cancel
+          </Button>
+          <Button
+            variant="destructive"
+            onClick={() => decline.mutate()}
+            disabled={decline.isPending}
+            data-testid="btn-confirm-decline"
+          >
+            Decline
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   );
 }
 

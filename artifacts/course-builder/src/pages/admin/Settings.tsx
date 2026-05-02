@@ -109,8 +109,12 @@ export default function AdminSettingsPage() {
                 key={f.key}
                 field={f}
                 entry={(q.data!.settings[f.key] as SecretEntry) ?? null}
-                onSaveRequested={(value) =>
-                  setPending({ key: f.key, value, label: f.label })
+                // Send the raw string here — saveAdminSetting wraps it as
+                // {value: "..."} on the wire and the server reads
+                // body.value as a string for SECRET_KEYS. Wrapping it
+                // again would persist "[object Object]".
+                onSaveRequested={(rawValue) =>
+                  setPending({ key: f.key, value: rawValue, label: f.label })
                 }
               />
             ))}
@@ -157,7 +161,7 @@ function SecretField({
 }: {
   field: (typeof SECRET_FIELDS)[number];
   entry: SecretEntry | null;
-  onSaveRequested: (value: unknown) => void;
+  onSaveRequested: (rawValue: string) => void;
 }) {
   const { toast } = useToast();
   const [value, setValue] = useState("");
@@ -196,7 +200,7 @@ function SecretField({
         <div className="flex gap-2">
           <Button
             disabled={!value.trim()}
-            onClick={() => onSaveRequested({ value: value.trim() })}
+            onClick={() => onSaveRequested(value.trim())}
             data-testid={`btn-save-${field.key}`}
           >
             Save

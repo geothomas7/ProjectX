@@ -63,6 +63,43 @@ router.get(
       ORDER BY day ASC
     `);
 
+    // Per-call event rows for the "recent calls" table. The aggregate
+    // `rows` above powers the top-users / by-task summaries; this gives
+    // the UI individual call status, model, tokens, latency, etc. so an
+    // operator can scan the actual stream without leaving the page.
+    const recent = await db.execute<{
+      id: string;
+      created_at: string;
+      user_id: string;
+      user_email: string | null;
+      task_type: string | null;
+      model_id: string | null;
+      status: string | null;
+      input_tokens: number | null;
+      output_tokens: number | null;
+      cost_usd: number | null;
+      latency_ms: number | null;
+    }>(sql`
+      SELECT
+        e.id,
+        e.created_at,
+        e.user_id,
+        u.email AS user_email,
+        e.task_type,
+        e.model_id,
+        e.status,
+        e.input_tokens,
+        e.output_tokens,
+        e.cost_usd,
+        e.latency_ms
+      FROM ai_usage_events e
+      LEFT JOIN users u ON u.id = e.user_id
+      WHERE e.created_at >= ${since.toISOString()}
+        AND e.task_type IS NOT NULL
+      ORDER BY e.created_at DESC
+      LIMIT 100
+    `);
+
     res.json({
       sinceDays: days,
       rows: rows.rows,
@@ -70,6 +107,19 @@ router.get(
         day: r.day,
         costUsd: r.cost_usd,
         calls: r.calls,
+      })),
+      recent: recent.rows.map((r) => ({
+        id: r.id,
+        createdAt: r.created_at,
+        userId: r.user_id,
+        userEmail: r.user_email,
+        taskType: r.task_type,
+        modelId: r.model_id,
+        status: r.status,
+        inputTokens: r.input_tokens,
+        outputTokens: r.output_tokens,
+        costUsd: r.cost_usd,
+        latencyMs: r.latency_ms,
       })),
     });
   },

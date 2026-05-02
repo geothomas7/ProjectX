@@ -217,50 +217,70 @@ export default function AdminAIUsage() {
               <CardTitle className="text-base">Recent calls</CardTitle>
             </CardHeader>
             <CardContent className="p-0 overflow-x-auto">
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead>User</TableHead>
-                    <TableHead>Task</TableHead>
-                    <TableHead>Model</TableHead>
-                    <TableHead className="text-right">Calls</TableHead>
-                    <TableHead className="text-right">Tokens</TableHead>
-                    <TableHead className="text-right">Cost</TableHead>
-                    <TableHead className="text-right">Avg latency</TableHead>
-                    <TableHead className="text-right">Errors</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {q.data!.rows.slice(0, 50).map((r, i) => (
-                    <TableRow key={i}>
-                      <TableCell className="font-mono text-xs">
-                        {r.user_email || r.user_id.slice(0, 8)}
-                      </TableCell>
-                      <TableCell>{r.task_type || "—"}</TableCell>
-                      <TableCell className="text-xs">
-                        {r.model_id || "—"}
-                      </TableCell>
-                      <TableCell className="text-right">{r.calls}</TableCell>
-                      <TableCell className="text-right">
-                        {(r.input_tokens + r.output_tokens).toLocaleString()}
-                      </TableCell>
-                      <TableCell className="text-right">
-                        ${Number(r.cost_usd).toFixed(3)}
-                      </TableCell>
-                      <TableCell className="text-right">
-                        {r.avg_latency_ms}ms
-                      </TableCell>
-                      <TableCell className="text-right">
-                        {r.errors > 0 ? (
-                          <span className="text-destructive">{r.errors}</span>
-                        ) : (
-                          0
-                        )}
-                      </TableCell>
+              {q.data!.recent.length === 0 ? (
+                <div className="p-10 text-center text-sm text-muted-foreground">
+                  No AI calls in this window.
+                </div>
+              ) : (
+                <Table>
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead>When</TableHead>
+                      <TableHead>User</TableHead>
+                      <TableHead>Task</TableHead>
+                      <TableHead>Model</TableHead>
+                      <TableHead>Status</TableHead>
+                      <TableHead className="text-right">Tokens</TableHead>
+                      <TableHead className="text-right">Cost</TableHead>
+                      <TableHead className="text-right">Latency</TableHead>
                     </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
+                  </TableHeader>
+                  <TableBody>
+                    {q.data!.recent.map((r) => {
+                      const tokens =
+                        (r.inputTokens ?? 0) + (r.outputTokens ?? 0);
+                      const isError = r.status === "error";
+                      return (
+                        <TableRow
+                          key={r.id}
+                          data-testid={`ai-call-row-${r.id}`}
+                        >
+                          <TableCell className="text-xs whitespace-nowrap">
+                            {format(new Date(r.createdAt), "MMM d HH:mm")}
+                          </TableCell>
+                          <TableCell className="font-mono text-xs">
+                            {r.userEmail || r.userId.slice(0, 8)}
+                          </TableCell>
+                          <TableCell>{r.taskType || "—"}</TableCell>
+                          <TableCell className="text-xs">
+                            {r.modelId || "—"}
+                          </TableCell>
+                          <TableCell>
+                            <span
+                              className={
+                                isError
+                                  ? "text-destructive text-xs font-medium"
+                                  : "text-success text-xs font-medium"
+                              }
+                            >
+                              {r.status || "ok"}
+                            </span>
+                          </TableCell>
+                          <TableCell className="text-right">
+                            {tokens.toLocaleString()}
+                          </TableCell>
+                          <TableCell className="text-right">
+                            ${Number(r.costUsd ?? 0).toFixed(4)}
+                          </TableCell>
+                          <TableCell className="text-right">
+                            {r.latencyMs ?? 0}ms
+                          </TableCell>
+                        </TableRow>
+                      );
+                    })}
+                  </TableBody>
+                </Table>
+              )}
             </CardContent>
           </Card>
         </>

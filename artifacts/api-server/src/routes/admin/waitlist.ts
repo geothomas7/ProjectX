@@ -138,6 +138,44 @@ router.patch(
 );
 
 /**
+ * Decline an entry with an optional reason. We append the reason to the
+ * notes column with a timestamp so the next operator viewing the row
+ * can see why we said no — keeps decline history alongside other notes
+ * without needing a separate column or audit table.
+ */
+router.post(
+  "/admin/waitlist/:id/decline",
+  requireAuth,
+  requireAdminOrOperator,
+  async (req, res): Promise<void> => {
+    const id = String(req.params.id);
+    const reason = String(
+      ((req.body || {}) as { reason?: string }).reason || "",
+    ).trim();
+    const [entry] = await db
+      .select()
+      .from(waitlistEntriesTable)
+      .where(eq(waitlistEntriesTable.id, id));
+    if (!entry) {
+      res.status(404).json({ error: "Waitlist entry not found" });
+      return;
+    }
+    const stamp = new Date().toISOString().slice(0, 10);
+    const declineNote = reason
+      ? `[declined ${stamp}] ${reason}`
+      : `[declined ${stamp}]`;
+    const newNotes = entry.notes
+      ? `${entry.notes}\n${declineNote}`
+      : declineNote;
+    await db
+      .update(waitlistEntriesTable)
+      .set({ status: "declined", notes: newNotes })
+      .where(eq(waitlistEntriesTable.id, id));
+    res.json({ ok: true });
+  },
+);
+
+/**
  * Admit — flips the entry to admitted and creates a placeholder users
  * row keyed by email. The Resend integration (separate task) will pick
  * up the new row and send the invite. For now we just log the intent
