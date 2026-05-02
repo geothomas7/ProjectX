@@ -78,6 +78,7 @@ export default function Home() {
     url: string;
     filename: string;
     scormVersion: string;
+    email: string;
   } | null>(null);
 
   const createJob = useCreateScormJob();
@@ -215,6 +216,7 @@ export default function Home() {
         url: response.downloadURL,
         filename: response.filename,
         scormVersion: response.scormVersion,
+        email: values.email,
       });
       // Trigger the actual download.
       window.location.href = response.downloadURL;
@@ -439,7 +441,11 @@ export default function Home() {
                       AI Course Builder turns the same source documents into branching, AI-generated lessons with quizzes and progress tracking.
                     </p>
                     <Button asChild size="sm">
-                      <a href="/">Try AI Course Builder</a>
+                      <a
+                        href={`/?email=${encodeURIComponent(downloadInfo.email)}&utm_source=scorm-converter&utm_medium=success-cta`}
+                      >
+                        Try AI Course Builder
+                      </a>
                     </Button>
                   </div>
                 </div>

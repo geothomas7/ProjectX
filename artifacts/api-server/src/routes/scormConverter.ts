@@ -284,22 +284,38 @@ router.get("/scorm/jobs/:jobId/zip", async (req: Request, res: Response) => {
     return;
   }
 
-  const pkgIds = job.scormPackageObjectIds ?? {};
-  const pkgId = v === "1.2" ? pkgIds.v1_2 : pkgIds.v2004;
-  if (!pkgId) {
-    res.status(404).end();
+  // We persist a placeholder zip during the packaging stage (so the storage
+  // requirement + 24h cleanup hold), but the user picks their course title
+  // AFTER packaging, in the email-gate modal. Repackage on download using the
+  // already-rendered slide PNGs from object storage so the manifest + viewer
+  // reflect the title they entered.
+  const slides: PackageSlide[] = [];
+  for (let i = 0; i < (job.thumbnailObjectIds?.length ?? 0); i++) {
+    const id = job.thumbnailObjectIds[i];
+    try {
+      const f = await storage.getObjectEntityFile(`/objects/${id}`);
+      const [b] = await f.download();
+      slides.push({
+        index: i,
+        filename: `page-${String(i + 1).padStart(4, "0")}.png`,
+        png: b,
+        width: 0,
+        height: 0,
+      });
+    } catch (err) {
+      logger.warn({ err, id, jobId: job.id }, "scorm zip: missing slide");
+    }
+  }
+  if (!slides.length) {
+    res.status(500).end();
     return;
   }
-  let buf: Buffer;
-  try {
-    const file = await storage.getObjectEntityFile(`/objects/${pkgId}`);
-    const [b] = await file.download();
-    buf = b;
-  } catch (err) {
-    logger.warn({ err, pkgId, jobId: job.id }, "scorm zip: stored package missing");
-    res.status(404).end();
-    return;
-  }
+
+  const buf = await buildScormZipBuffer({
+    courseTitle,
+    scormVersion: v as ScormVersion,
+    slides,
+  });
 
   res.setHeader("Content-Type", "application/zip");
   res.setHeader("Content-Length", String(buf.length));
@@ -308,6 +324,46 @@ router.get("/scorm/jobs/:jobId/zip", async (req: Request, res: Response) => {
     `attachment; filename="${slugify(courseTitle)}-scorm-${v}.zip"`,
   );
   res.end(buf);
+});
+
+// Admin-only lead capture stats. Set SCORM_ADMIN_TOKEN to enable; requests
+// must include `Authorization: Bearer <token>`. Returns counts for the last
+// 24h, last 7d, and all time so the team can monitor funnel health without
+// touching the database directly.
+//
+// Equivalent SQL (run via the Database tool against the prod replica):
+//   SELECT
+//     COUNT(*) FILTER (WHERE created_at >= now() - interval '1 day')  AS day,
+//     COUNT(*) FILTER (WHERE created_at >= now() - interval '7 days') AS week,
+//     COUNT(*) AS all_time
+//   FROM scorm_converter_leads;
+router.get("/scorm/admin/leads/stats", async (req: Request, res: Response) => {
+  const adminToken = process.env.SCORM_ADMIN_TOKEN;
+  if (!adminToken) {
+    res.status(404).end();
+    return;
+  }
+  const auth = req.header("authorization") || "";
+  const provided = auth.startsWith("Bearer ") ? auth.slice(7) : "";
+  if (
+    provided.length !== adminToken.length ||
+    !crypto.timingSafeEqual(Buffer.from(provided), Buffer.from(adminToken))
+  ) {
+    res.status(401).end();
+    return;
+  }
+  const [row] = await db.execute(sql`
+    SELECT
+      COUNT(*) FILTER (WHERE created_at >= now() - interval '1 day')  AS day,
+      COUNT(*) FILTER (WHERE created_at >= now() - interval '7 days') AS week,
+      COUNT(*) AS all_time
+    FROM scorm_converter_leads
+  `);
+  res.json({
+    day: Number((row as any).day ?? 0),
+    week: Number((row as any).week ?? 0),
+    allTime: Number((row as any).all_time ?? 0),
+  });
 });
 
 // Public, unauthenticated thumbnail proxy — slides need to be visible in the
