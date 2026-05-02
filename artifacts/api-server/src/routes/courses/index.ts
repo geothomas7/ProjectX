@@ -266,9 +266,18 @@ router.post("/courses/:id/generate", requireAuth, enforceAiQuota, async (req, re
           publishGenerationEvent(id, { type: "clarifying-question", question: result.clarifyingQuestion });
         }
 
-        for (const genPage of generatedPages) {
-          const matchingPage = pages.find(p => p.title === genPage.title) || pages[generatedPages.indexOf(genPage)];
+        for (let pi = 0; pi < generatedPages.length; pi++) {
+          const genPage = generatedPages[pi];
+          const matchingPage = pages.find(p => p.title === genPage.title) || pages[pi];
           if (!matchingPage) continue;
+          // Emit per-page progress before writing blocks so the UI updates immediately.
+          publishGenerationEvent(id, {
+            type: "page-update",
+            moduleId: mod.id,
+            pageIndex: pi + 1,
+            pageCount: generatedPages.length,
+            pageTitle: genPage.title,
+          });
           for (let i = 0; i < genPage.blocks.length; i++) {
             const block = genPage.blocks[i];
             await db.insert(blocksTable).values({

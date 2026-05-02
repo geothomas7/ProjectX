@@ -26,6 +26,8 @@ export default function Generate() {
 
   // Live status overrides applied from SSE — merged on top of polled module list.
   const [liveStatus, setLiveStatus] = useState<Record<string, string>>({});
+  // Per-module page-writing progress: { [moduleId]: { pageIndex, pageCount, pageTitle } }
+  const [pageProgress, setPageProgress] = useState<Record<string, { pageIndex: number; pageCount: number; pageTitle: string }>>({});
   const [isCancelling, setIsCancelling] = useState(false);
   const [isCancelled, setIsCancelled] = useState(false);
 
@@ -38,6 +40,15 @@ export default function Generate() {
         const data = JSON.parse(evt.data);
         if (data.type === "module-update" && data.moduleId) {
           setLiveStatus((s) => ({ ...s, [data.moduleId]: data.status }));
+          // Clear page progress when the module finishes.
+          if (data.status === "ready" || data.status === "queued") {
+            setPageProgress((p) => { const next = { ...p }; delete next[data.moduleId]; return next; });
+          }
+        } else if (data.type === "page-update" && data.moduleId) {
+          setPageProgress((p) => ({
+            ...p,
+            [data.moduleId]: { pageIndex: data.pageIndex, pageCount: data.pageCount, pageTitle: data.pageTitle },
+          }));
         } else if (data.type === "snapshot" && Array.isArray(data.modules)) {
           const next: Record<string, string> = {};
           for (const m of data.modules) next[m.id] = m.status;
@@ -232,17 +243,26 @@ export default function Generate() {
                 Generating <Badge variant="outline" className="text-warning border-warning/30 bg-warning/10">{generatingModules.length}</Badge>
               </h2>
               <div className="space-y-3">
-                {generatingModules.map((m, i) => (
-                  <Card key={m.id || i} className={`border ${getStatusBg(m.status)} shadow-sm`}>
-                    <CardContent className="p-4 flex items-start justify-between gap-3">
-                      <div>
-                        <h3 className="font-semibold text-sm">{m.title}</h3>
-                        <p className="text-xs text-muted-foreground mt-1">{m.pages?.length || 0} pages</p>
-                      </div>
-                      {getStatusIcon(m.status)}
-                    </CardContent>
-                  </Card>
-                ))}
+                {generatingModules.map((m, i) => {
+                  const progress = m.id ? pageProgress[m.id] : undefined;
+                  return (
+                    <Card key={m.id || i} className={`border ${getStatusBg(m.status)} shadow-sm`}>
+                      <CardContent className="p-4 flex items-start justify-between gap-3">
+                        <div className="min-w-0">
+                          <h3 className="font-semibold text-sm">{m.title}</h3>
+                          {progress ? (
+                            <p className="text-xs text-warning mt-1 truncate" aria-live="polite">
+                              Writing page {progress.pageIndex}/{progress.pageCount} · {progress.pageTitle}
+                            </p>
+                          ) : (
+                            <p className="text-xs text-muted-foreground mt-1">{m.pages?.length || 0} pages</p>
+                          )}
+                        </div>
+                        {getStatusIcon(m.status)}
+                      </CardContent>
+                    </Card>
+                  );
+                })}
               </div>
             </div>
 

@@ -9,6 +9,7 @@ const channels = new Map<string, Set<Subscriber>>();
 
 export type GenerationEvent =
   | { type: "module-update"; moduleId: string; status: string }
+  | { type: "page-update"; moduleId: string; pageIndex: number; pageCount: number; pageTitle: string }
   | { type: "clarifying-question"; question: string }
   | { type: "complete" }
   | { type: "cancelled" }
