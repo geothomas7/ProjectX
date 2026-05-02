@@ -248,35 +248,56 @@ export default function Editor() {
     }
   }, [id, expandedVersionId, versionSnapshots]);
 
-  // Build a CSV from every loaded row and trigger a browser download.
-  // Only exports rows currently loaded — clicking "Load more" first will
-  // include older rows in the export.
-  const handleExportVersionsCsv = useCallback(() => {
-    const header = ["id", "version", "label", "published_by_email", "published_at", "module_count", "page_count", "block_count"];
-    const lines = [header.join(",")];
-    for (const v of allVersions) {
-      lines.push([
-        csvField(v.id),
-        csvField(v.version),
-        csvField(v.label),
-        csvField(v.publisherEmail ?? ""),
-        csvField(v.publishedAt),
-        csvField(v.summary.moduleCount),
-        csvField(v.summary.pageCount),
-        csvField(v.summary.blockCount),
-      ].join(","));
+  // Build a CSV covering the FULL audit trail (auto-paginates through every
+  // page before download) and trigger a browser download. Includes only the
+  // canonical audit columns; per-snapshot summary stats live in the panel UI.
+  const [exportingCsv, setExportingCsv] = useState(false);
+  const handleExportVersionsCsv = useCallback(async () => {
+    if (exportingCsv) return;
+    setExportingCsv(true);
+    try {
+      // Start from what we already have to avoid an unnecessary first request,
+      // then walk forward via cursor until exhausted. Cap at 500 pages of 100
+      // as a guardrail against pathological loops (=50,000 versions).
+      const collected: typeof allVersions = [...allVersions];
+      let cursor = lastNextCursor;
+      let safety = 500;
+      while (cursor && safety-- > 0) {
+        const next = await listCourseVersions(id, { cursor, limit: 100 });
+        collected.push(...next.items);
+        cursor = next.nextCursor ?? null;
+      }
+      const header = ["id", "version", "label", "published_by_email", "published_at"];
+      const lines = [header.join(",")];
+      for (const v of collected) {
+        lines.push([
+          csvField(v.id),
+          csvField(v.version),
+          csvField(v.label),
+          csvField(v.publisherEmail ?? ""),
+          csvField(v.publishedAt),
+        ].join(","));
+      }
+      const blob = new Blob([lines.join("\n")], { type: "text/csv;charset=utf-8" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      const safeTitle = (course?.title ?? "course").replace(/[^a-z0-9]+/gi, "-").toLowerCase().replace(/^-|-$/g, "") || "course";
+      a.download = `${safeTitle}-audit-trail-${new Date().toISOString().slice(0, 10)}.csv`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+    } catch (err) {
+      toast({
+        title: "Export failed",
+        description: err instanceof Error ? err.message : "Unable to download audit trail.",
+        variant: "destructive",
+      });
+    } finally {
+      setExportingCsv(false);
     }
-    const blob = new Blob([lines.join("\n")], { type: "text/csv;charset=utf-8" });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    const safeTitle = (course?.title ?? "course").replace(/[^a-z0-9]+/gi, "-").toLowerCase().replace(/^-|-$/g, "") || "course";
-    a.download = `${safeTitle}-audit-trail-${new Date().toISOString().slice(0, 10)}.csv`;
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
-    URL.revokeObjectURL(url);
-  }, [allVersions, course?.title]);
+  }, [exportingCsv, allVersions, lastNextCursor, id, course?.title, toast]);
 
   // Honor ?panel=health from /review redirect
   useEffect(() => {
@@ -628,11 +649,13 @@ export default function Editor() {
                   variant="outline"
                   className="gap-1.5 shrink-0"
                   onClick={handleExportVersionsCsv}
-                  disabled={allVersions.length === 0}
+                  disabled={allVersions.length === 0 || exportingCsv}
                   data-testid="button-export-audit-csv"
-                  aria-label="Download audit trail as CSV"
+                  aria-label="Download full audit trail as CSV"
                 >
-                  <Download className="w-3.5 h-3.5" /> CSV
+                  {exportingCsv
+                    ? <><Loader2 className="w-3.5 h-3.5 animate-spin" /> Exporting…</>
+                    : <><Download className="w-3.5 h-3.5" /> CSV</>}
                 </Button>
               </div>
               <ScrollArea className="flex-1 mt-3">
@@ -661,7 +684,11 @@ export default function Editor() {
                                 {isOpen ? <ChevronDown className="w-3.5 h-3.5" /> : <ChevronRight className="w-3.5 h-3.5" />}
                                 <span className="font-mono">v{v.version}</span>
                                 <span>·</span>
-                                <span title={new Date(v.publishedAt).toLocaleString()}>{formatRelative(v.publishedAt)}</span>
+                                <span>{formatRelative(v.publishedAt)}</span>
+                                <span aria-hidden="true">·</span>
+                                <time dateTime={v.publishedAt} className="tabular-nums">
+                                  {new Date(v.publishedAt).toLocaleString()}
+                                </time>
                               </div>
                               <div className="font-medium text-sm mt-0.5 truncate">{v.label}</div>
                               <div className="flex items-center gap-1 mt-1 text-xs text-muted-foreground">
