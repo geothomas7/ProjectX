@@ -868,6 +868,21 @@ components:
           type: string
         createdAt:
           type: string
+        # First-run onboarding state (Task #48).
+        trainingFocus:
+          type: ["string", "null"]
+          description: |
+            Answer to the one-question follow-up shown after the welcome
+            modal. One of `workplace_safety`, `compliance`, `hr`,
+            `cybersecurity`, `sales`, or `other`; null until the user
+            answers (Skip is allowed).
+        onboardingCompletedAt:
+          type: ["string", "null"]
+          description: |
+            ISO timestamp set the first time the publish-button tooltip
+            is dismissed OR a SCORM export succeeds, whichever comes
+            first. Null means the welcome modal + publish tooltip +
+            first-export toast may still fire.
       required: [id, email, primaryColor, accentColor]
 
     UpdateUserRequest:
@@ -883,6 +898,18 @@ components:
           type: string
         accentColor:
           type: string
+        trainingFocus:
+          type: string
+          description: |
+            Persists the one-question follow-up answer. Send the
+            literal string `"clear"` to reset to null.
+        completeOnboarding:
+          type: boolean
+          description: |
+            When true, the server stamps `onboarding_completed_at = now()`.
+            No-op once a value is already set (the modal/tooltip/toast
+            never replay). The client never sends a literal timestamp;
+            the server is the source of truth.
 
     Course:
       type: object

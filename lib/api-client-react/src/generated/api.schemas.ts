@@ -21,6 +21,24 @@ export interface UserProfile {
   primaryColor: string;
   accentColor: string;
   createdAt?: string;
+  /**
+   * Answer to the one-question follow-up shown after the welcome
+modal. One of `workplace_safety`, `compliance`, `hr`,
+`cybersecurity`, `sales`, or `other`; null until the user
+answers (Skip is allowed).
+
+   * @nullable
+   */
+  trainingFocus?: string | null;
+  /**
+   * ISO timestamp set the first time the publish-button tooltip
+is dismissed OR a SCORM export succeeds, whichever comes
+first. Null means the welcome modal + publish tooltip +
+first-export toast may still fire.
+
+   * @nullable
+   */
+  onboardingCompletedAt?: string | null;
 }
 
 export interface UpdateUserRequest {
@@ -29,6 +47,16 @@ export interface UpdateUserRequest {
   logoUrl?: string;
   primaryColor?: string;
   accentColor?: string;
+  /** Persists the one-question follow-up answer. Send the
+literal string `"clear"` to reset to null.
+ */
+  trainingFocus?: string;
+  /** When true, the server stamps `onboarding_completed_at = now()`.
+No-op once a value is already set (the modal/tooltip/toast
+never replay). The client never sends a literal timestamp;
+the server is the source of truth.
+ */
+  completeOnboarding?: boolean;
 }
 
 export type CourseStatus = (typeof CourseStatus)[keyof typeof CourseStatus];

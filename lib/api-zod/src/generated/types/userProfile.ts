@@ -18,4 +18,22 @@ export interface UserProfile {
   primaryColor: string;
   accentColor: string;
   createdAt?: string;
+  /**
+   * Answer to the one-question follow-up shown after the welcome
+modal. One of `workplace_safety`, `compliance`, `hr`,
+`cybersecurity`, `sales`, or `other`; null until the user
+answers (Skip is allowed).
+
+   * @nullable
+   */
+  trainingFocus?: string | null;
+  /**
+   * ISO timestamp set the first time the publish-button tooltip
+is dismissed OR a SCORM export succeeds, whichever comes
+first. Null means the welcome modal + publish tooltip +
+first-export toast may still fire.
+
+   * @nullable
+   */
+  onboardingCompletedAt?: string | null;
 }

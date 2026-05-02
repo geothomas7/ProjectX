@@ -27,6 +27,18 @@ export const GetMeResponse = zod.object({
   primaryColor: zod.string(),
   accentColor: zod.string(),
   createdAt: zod.string().optional(),
+  trainingFocus: zod
+    .string()
+    .nullish()
+    .describe(
+      "Answer to the one-question follow-up shown after the welcome\nmodal. One of `workplace_safety`, `compliance`, `hr`,\n`cybersecurity`, `sales`, or `other`; null until the user\nanswers (Skip is allowed).\n",
+    ),
+  onboardingCompletedAt: zod
+    .string()
+    .nullish()
+    .describe(
+      "ISO timestamp set the first time the publish-button tooltip\nis dismissed OR a SCORM export succeeds, whichever comes\nfirst. Null means the welcome modal + publish tooltip +\nfirst-export toast may still fire.\n",
+    ),
 });
 
 /**
@@ -38,6 +50,18 @@ export const UpdateMeBody = zod.object({
   logoUrl: zod.string().optional(),
   primaryColor: zod.string().optional(),
   accentColor: zod.string().optional(),
+  trainingFocus: zod
+    .string()
+    .optional()
+    .describe(
+      'Persists the one-question follow-up answer. Send the\nliteral string `\"clear\"` to reset to null.\n',
+    ),
+  completeOnboarding: zod
+    .boolean()
+    .optional()
+    .describe(
+      "When true, the server stamps `onboarding_completed_at = now()`.\nNo-op once a value is already set (the modal\/tooltip\/toast\nnever replay). The client never sends a literal timestamp;\nthe server is the source of truth.\n",
+    ),
 });
 
 export const UpdateMeResponse = zod.object({
@@ -49,6 +73,18 @@ export const UpdateMeResponse = zod.object({
   primaryColor: zod.string(),
   accentColor: zod.string(),
   createdAt: zod.string().optional(),
+  trainingFocus: zod
+    .string()
+    .nullish()
+    .describe(
+      "Answer to the one-question follow-up shown after the welcome\nmodal. One of `workplace_safety`, `compliance`, `hr`,\n`cybersecurity`, `sales`, or `other`; null until the user\nanswers (Skip is allowed).\n",
+    ),
+  onboardingCompletedAt: zod
+    .string()
+    .nullish()
+    .describe(
+      "ISO timestamp set the first time the publish-button tooltip\nis dismissed OR a SCORM export succeeds, whichever comes\nfirst. Null means the welcome modal + publish tooltip +\nfirst-export toast may still fire.\n",
+    ),
 });
 
 /**

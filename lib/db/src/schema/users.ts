@@ -29,6 +29,13 @@ export const usersTable = pgTable("users", {
   // Soft-delete with 30-day recovery window. Filtered out of normal
   // queries but kept on disk so an admin can undo a misclick.
   deletedAt: timestamp("deleted_at", { withTimezone: true }),
+  // First-run onboarding (Task #48). `training_focus` is the answer to
+  // the one-question follow-up; the UI maps it onto a pre-filled
+  // example prompt on /create. `onboarding_completed_at` gates the
+  // welcome modal + publish-button tooltip + first-export toast — once
+  // set, none of those nudges fire again.
+  trainingFocus: text("training_focus"),
+  onboardingCompletedAt: timestamp("onboarding_completed_at", { withTimezone: true }),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow().$onUpdate(() => new Date()),
 });

@@ -12,4 +12,14 @@ export interface UpdateUserRequest {
   logoUrl?: string;
   primaryColor?: string;
   accentColor?: string;
+  /** Persists the one-question follow-up answer. Send the
+literal string `"clear"` to reset to null.
+ */
+  trainingFocus?: string;
+  /** When true, the server stamps `onboarding_completed_at = now()`.
+No-op once a value is already set (the modal/tooltip/toast
+never replay). The client never sends a literal timestamp;
+the server is the source of truth.
+ */
+  completeOnboarding?: boolean;
 }
