@@ -13,6 +13,8 @@
   "devDependencies": {
     "@axe-core/playwright": "^4.11.1",
     "@axe-core/react": "^4.11.1",
+    "@clerk/backend": "^3.4.4",
+    "@clerk/testing": "^2.0.24",
     "@hookform/resolvers": "^3.10.0",
     "@radix-ui/react-accordion": "^1.2.4",
     "@radix-ui/react-alert-dialog": "^1.1.7",
