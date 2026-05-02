@@ -62,8 +62,12 @@ function publicJob(job: ScormJob): {
   };
 }
 
-// Compatibility alias for older callers / external tests that POST to
-// /scorm/upload. Internally identical to /scorm/jobs (presigned-URL flow).
+// Upload flow: the client POSTs metadata to /scorm/jobs (filename, MIME,
+// size), receives a presigned `uploadURL` for object storage, PUTs the
+// bytes directly to that URL, then calls /scorm/jobs/:id/process to start
+// conversion. There is intentionally NO multipart endpoint — pushing 50MB
+// PowerPoints through this Node process would block the event loop and
+// inflate egress costs.
 async function createScormJobHandler(req: Request, res: Response): Promise<void> {
   const parsed = CreateScormJobBody.safeParse(req.body);
   if (!parsed.success) {
@@ -120,7 +124,6 @@ async function createScormJobHandler(req: Request, res: Response): Promise<void>
 }
 
 router.post("/scorm/jobs", createScormJobHandler);
-router.post("/scorm/upload", createScormJobHandler);
 
 const JobIdParam = z.object({ jobId: z.string().min(1) });
 
@@ -174,13 +177,17 @@ router.post(
       return;
     }
     // Conditional transition: only kick off conversion if we win the race.
+    // We move awaiting_upload -> uploaded here so the lifecycle reflects the
+    // fact that the client has finished its presigned PUT and handed control
+    // back to the server. runConversion then advances uploaded -> converting
+    // -> packaging -> ready.
     const claimed = await db
       .update(scormJobsTable)
-      .set({ status: "processing", errorMessage: null })
+      .set({ status: "uploaded", errorMessage: null })
       .where(
         and(
           eq(scormJobsTable.id, job.id),
-          inArray(scormJobsTable.status, ["awaiting_upload", "uploaded", "failed"]),
+          inArray(scormJobsTable.status, ["awaiting_upload", "failed"]),
         ),
       )
       .returning({ id: scormJobsTable.id });
