@@ -52,5 +52,15 @@ seeded in a `finally` block, so a crashed run won't leave orphans.
 When you write `runTest()` plans for auth-gated flows, pass
 `testClerkAuth: true`. The Replit testing subagent uses the same Clerk
 testing-token mechanism (no Turnstile, dev keys only) and lets test plans
-say "Sign in as `<email>`" without scripting Clerk's UI. See
+say "Sign in as `<email>`" without scripting Clerk's UI.
+
+Concrete plans for the five auth-gated happy paths that the captcha
+previously blocked (sign up → dashboard, create, editor, publish,
+preview) live in [`runtest-plans.md`](./runtest-plans.md). See also
 `.local/skills/testing/clerk-auth.md`.
+
+## Most recent rerun + triage
+
+See [`a11y-triage.md`](./a11y-triage.md) for the per-route comparison
+against the pre-task state and the triage of issues surfaced during
+the rerun.
