@@ -17,7 +17,7 @@ import {
   extensionFor,
 } from "../lib/scormConverter/render";
 import {
-  buildScormZip,
+  buildScormZipBuffer,
   type PackageSlide,
   type ScormVersion,
 } from "../lib/scormConverter/packager";
@@ -153,7 +153,11 @@ router.post(
       res.json(publicJob(job));
       return;
     }
-    if (job.status === "processing") {
+    if (
+      job.status === "processing" ||
+      job.status === "converting" ||
+      job.status === "packaging"
+    ) {
       res.json(publicJob(job));
       return;
     }
@@ -243,8 +247,9 @@ router.post(
   },
 );
 
-// Streams the actual zip on demand. Built fresh per request so the user can
-// pick course title and SCORM version without re-converting.
+// Streams the persisted zip from object storage. The package is built once
+// during the conversion stage and stored, then auto-deleted after 24h by the
+// cleanup sweeper.
 router.get("/scorm/jobs/:jobId/zip", async (req: Request, res: Response) => {
   const idParsed = JobIdParam.safeParse(req.params);
   if (!idParsed.success) {
@@ -264,7 +269,6 @@ router.get("/scorm/jobs/:jobId/zip", async (req: Request, res: Response) => {
     res.status(404).end();
     return;
   }
-  // Email-gate: a valid HMAC token issued by /download is required.
   const expected = signDownloadToken({
     jobId: job.id,
     v,
@@ -280,39 +284,30 @@ router.get("/scorm/jobs/:jobId/zip", async (req: Request, res: Response) => {
     return;
   }
 
-  const slides: PackageSlide[] = [];
-  for (let i = 0; i < (job.thumbnailObjectIds?.length ?? 0); i++) {
-    const id = job.thumbnailObjectIds[i];
-    try {
-      const file = await storage.getObjectEntityFile(`/objects/${id}`);
-      const [buf] = await file.download();
-      slides.push({
-        index: i,
-        filename: `page-${String(i + 1).padStart(4, "0")}.png`,
-        png: buf,
-        width: 0,
-        height: 0,
-      });
-    } catch (err) {
-      logger.warn({ err, id }, "scorm zip: missing slide object");
-    }
+  const pkgIds = job.scormPackageObjectIds ?? {};
+  const pkgId = v === "1.2" ? pkgIds.v1_2 : pkgIds.v2004;
+  if (!pkgId) {
+    res.status(404).end();
+    return;
   }
-  if (!slides.length) {
-    res.status(500).end();
+  let buf: Buffer;
+  try {
+    const file = await storage.getObjectEntityFile(`/objects/${pkgId}`);
+    const [b] = await file.download();
+    buf = b;
+  } catch (err) {
+    logger.warn({ err, pkgId, jobId: job.id }, "scorm zip: stored package missing");
+    res.status(404).end();
     return;
   }
 
   res.setHeader("Content-Type", "application/zip");
+  res.setHeader("Content-Length", String(buf.length));
   res.setHeader(
     "Content-Disposition",
     `attachment; filename="${slugify(courseTitle)}-scorm-${v}.zip"`,
   );
-  const zip = buildScormZip({
-    courseTitle,
-    scormVersion: v as ScormVersion,
-    slides,
-  });
-  zip.pipe(res);
+  res.end(buf);
 });
 
 // Public, unauthenticated thumbnail proxy — slides need to be visible in the
@@ -406,6 +401,23 @@ function slugify(s: string): string {
   );
 }
 
+async function uploadBuffer(buf: Buffer, contentType: string): Promise<string> {
+  const uploadURL = await storage.getObjectEntityUploadURL();
+  const u = new URL(uploadURL);
+  const m = u.pathname.match(/\/uploads\/([^/]+)$/);
+  if (!m) throw new Error("Could not derive object id");
+  const objectId = `uploads/${m[1]}`;
+  const putRes = await fetch(uploadURL, {
+    method: "PUT",
+    headers: { "Content-Type": contentType },
+    body: new Uint8Array(buf),
+  });
+  if (!putRes.ok) {
+    throw new Error(`Upload failed: ${putRes.status}`);
+  }
+  return objectId;
+}
+
 async function runConversion(jobId: string): Promise<void> {
   const [job] = await db
     .select()
@@ -414,6 +426,12 @@ async function runConversion(jobId: string): Promise<void> {
   if (!job) return;
 
   try {
+    // Stage 1: converting (download + rasterise to PNGs)
+    await db
+      .update(scormJobsTable)
+      .set({ status: "converting" })
+      .where(eq(scormJobsTable.id, jobId));
+
     const file = await storage.getObjectEntityFile(
       `/objects/${job.sourceObjectId}`,
     );
@@ -432,28 +450,48 @@ async function runConversion(jobId: string): Promise<void> {
 
     const thumbObjectIds: string[] = [];
     for (const page of pages) {
-      const uploadURL = await storage.getObjectEntityUploadURL();
-      const u = new URL(uploadURL);
-      const m = u.pathname.match(/\/uploads\/([^/]+)$/);
-      if (!m) throw new Error("Could not derive object id");
-      const objectId = `uploads/${m[1]}`;
-      const putRes = await fetch(uploadURL, {
-        method: "PUT",
-        headers: { "Content-Type": "image/png" },
-        body: new Uint8Array(page.png),
-      });
-      if (!putRes.ok) {
-        throw new Error(`Upload of slide ${page.index} failed: ${putRes.status}`);
-      }
+      const objectId = await uploadBuffer(page.png, "image/png");
       thumbObjectIds.push(objectId);
     }
 
+    // Stage 2: packaging (build SCORM 1.2 + 2004 zips and persist them)
+    await db
+      .update(scormJobsTable)
+      .set({
+        status: "packaging",
+        pageCount: pages.length,
+        thumbnailObjectIds: thumbObjectIds,
+      })
+      .where(eq(scormJobsTable.id, jobId));
+
+    const slides: PackageSlide[] = pages.map((p, i) => ({
+      index: i,
+      filename: `page-${String(i + 1).padStart(4, "0")}.png`,
+      png: p.png,
+      width: 0,
+      height: 0,
+    }));
+
+    const placeholderTitle = job.originalFilename.replace(/\.[^.]+$/, "") || "Course";
+    const zip12 = await buildScormZipBuffer({
+      courseTitle: placeholderTitle,
+      scormVersion: "1.2",
+      slides,
+    });
+    const zip2004 = await buildScormZipBuffer({
+      courseTitle: placeholderTitle,
+      scormVersion: "2004",
+      slides,
+    });
+    const pkgId12 = await uploadBuffer(zip12, "application/zip");
+    const pkgId2004 = await uploadBuffer(zip2004, "application/zip");
+
+    // Stage 3: ready
     await db
       .update(scormJobsTable)
       .set({
         status: "ready",
-        pageCount: pages.length,
-        thumbnailObjectIds: thumbObjectIds,
+        scormPackageObjectIds: { v1_2: pkgId12, v2004: pkgId2004 },
         errorMessage: null,
       })
       .where(eq(scormJobsTable.id, jobId));

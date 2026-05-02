@@ -55,6 +55,16 @@ export interface PackageOptions {
  * imsmanifest.xml's xsi:schemaLocation, plus the MIT-licensed scorm-again
  * runtime so the SCO can talk to any LMS API surface.
  */
+export async function buildScormZipBuffer(opts: PackageOptions): Promise<Buffer> {
+  const stream = buildScormZip(opts);
+  const chunks: Buffer[] = [];
+  return await new Promise<Buffer>((resolve, reject) => {
+    stream.on("data", (c) => chunks.push(Buffer.isBuffer(c) ? c : Buffer.from(c)));
+    stream.on("end", () => resolve(Buffer.concat(chunks)));
+    stream.on("error", reject);
+  });
+}
+
 export function buildScormZip(opts: PackageOptions): Readable {
   const out = new PassThrough();
   const archive = archiver("zip", { zlib: { level: 6 } });
@@ -301,8 +311,12 @@ const VIEWER_JS = `(function(){
     prev.disabled = idx===0;
     next.disabled = idx===slides.length-1;
     visited.add(idx);
-    var pct = visited.size / slides.length;
-    window.ScormBridge.setProgress(pct, idx, slides.length);
+    // Spec: completion is reported the moment the learner reaches the LAST
+    // slide, not after they've visited every slide. We still expose a
+    // progress measure for SCORM 2004 LMSs that show a progress bar.
+    var reachedEnd = idx === slides.length - 1;
+    var pct = reachedEnd ? 1 : Math.min(0.99, (idx + 1) / slides.length);
+    window.ScormBridge.setProgress(pct, idx, slides.length, reachedEnd);
   }
   prev.addEventListener('click', function(){ idx--; render(); });
   next.addEventListener('click', function(){ idx++; render(); });
@@ -364,16 +378,19 @@ const SCORM_API_JS = `(function(){
       }
       commit();
     },
-    setProgress: function(pct, page, total){
+    setProgress: function(pct, page, total, reachedEnd){
       if(!api || !initialized) return;
       var p = Math.max(0, Math.min(1, pct));
       if(version==='2004'){
         set2004('cmi.progress_measure', p.toFixed(4));
         set2004('cmi.location', String(page));
-        if(p >= 0.999){ set2004('cmi.completion_status','completed'); }
+        if(reachedEnd){
+          set2004('cmi.completion_status','completed');
+          set2004('cmi.success_status','passed');
+        }
       } else {
         set12('cmi.core.lesson_location', String(page));
-        if(p >= 0.999){ set12('cmi.core.lesson_status','completed'); }
+        if(reachedEnd){ set12('cmi.core.lesson_status','completed'); }
       }
       commit();
     },

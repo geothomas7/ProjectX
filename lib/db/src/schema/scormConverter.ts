@@ -13,6 +13,8 @@ export const scormJobStatusEnum = pgEnum("scorm_job_status", [
   "awaiting_upload",
   "uploaded",
   "processing",
+  "converting",
+  "packaging",
   "ready",
   "failed",
   "expired",
