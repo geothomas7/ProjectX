@@ -49,9 +49,12 @@ function publicJob(job: ScormJob): {
     status: job.status,
     originalFilename: job.originalFilename,
     pageCount: job.pageCount,
-    thumbnailURLs: (job.thumbnailObjectIds ?? []).map(
-      (id) => `/api/scorm/objects/${encodeURIComponent(id)}`,
-    ),
+    // Spec: only expose the first 3 thumbnails over the unauthenticated proxy.
+    // The rest of the deck is bundled inside the gated SCORM zip download, so
+    // there's no reason to stream every page through the public preview.
+    thumbnailURLs: (job.thumbnailObjectIds ?? [])
+      .slice(0, 3)
+      .map((id) => `/api/scorm/objects/${encodeURIComponent(id)}`),
     courseTitle: job.courseTitle,
     errorMessage: job.errorMessage,
     createdAt: job.createdAt.toISOString(),

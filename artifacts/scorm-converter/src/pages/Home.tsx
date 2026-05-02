@@ -543,7 +543,7 @@ export default function Home() {
           <DialogHeader>
             <DialogTitle>Almost done — where should we send this?</DialogTitle>
             <DialogDescription>
-              Confirm a few details and your SCORM package will start downloading. We use your email only to send you the download link in case you lose this tab.
+              Confirm a few details and your SCORM package will start downloading. We'll send the download link to your email so you can grab it again later, and may occasionally email you product updates from AI Course Builder. You can unsubscribe at any time from the link in any email.
             </DialogDescription>
           </DialogHeader>
           <Form {...form}>
