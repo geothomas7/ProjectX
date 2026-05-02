@@ -62,7 +62,9 @@ function publicJob(job: ScormJob): {
   };
 }
 
-router.post("/scorm/jobs", async (req: Request, res: Response) => {
+// Compatibility alias for older callers / external tests that POST to
+// /scorm/upload. Internally identical to /scorm/jobs (presigned-URL flow).
+async function createScormJobHandler(req: Request, res: Response): Promise<void> {
   const parsed = CreateScormJobBody.safeParse(req.body);
   if (!parsed.success) {
     res.status(400).json({ error: "Invalid body" });
@@ -115,7 +117,10 @@ router.post("/scorm/jobs", async (req: Request, res: Response) => {
     sourceObjectId,
     expiresAt: expiresAt.toISOString(),
   });
-});
+}
+
+router.post("/scorm/jobs", createScormJobHandler);
+router.post("/scorm/upload", createScormJobHandler);
 
 const JobIdParam = z.object({ jobId: z.string().min(1) });
 
@@ -292,6 +297,11 @@ router.get("/scorm/jobs/:jobId/zip", async (req: Request, res: Response) => {
   // AFTER packaging, in the email-gate modal. Repackage on download using the
   // already-rendered slide PNGs from object storage so the manifest + viewer
   // reflect the title they entered.
+  //
+  // Note: `thumbnailObjectIds` is the FULL slide list (server-side). The
+  // public `thumbnailURLs` field on /scorm/jobs/:id is sliced to 3 for the
+  // preview proxy, but the underlying column always holds every page so the
+  // download path can rebuild the complete deck.
   const slides: PackageSlide[] = [];
   for (let i = 0; i < (job.thumbnailObjectIds?.length ?? 0); i++) {
     const id = job.thumbnailObjectIds[i];

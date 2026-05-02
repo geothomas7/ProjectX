@@ -350,14 +350,69 @@ export default function Home() {
                 </div>
               )}
 
-              {/* Processing State */}
+              {/* Processing State — staged Uploading -> Converting -> Packaging -> Ready */}
               {job && job.status !== "ready" && job.status !== "failed" && !isUploading && (
-                <div className="flex flex-col items-center justify-center py-12 text-center space-y-4">
+                <div className="flex flex-col items-center justify-center py-12 text-center space-y-5">
                   <Loader2 className="w-10 h-10 text-primary animate-spin" />
-                  <h4 className="text-lg font-medium">Converting to SCORM</h4>
-                  <p className="text-sm text-muted-foreground max-w-sm">
-                    We are processing your file and generating preview thumbnails. This usually takes 10-30 seconds.
-                  </p>
+                  {(() => {
+                    const stages = [
+                      { key: "uploading", label: "Uploading" },
+                      { key: "converting", label: "Converting" },
+                      { key: "packaging", label: "Packaging" },
+                      { key: "ready", label: "Ready" },
+                    ] as const;
+                    const order: Record<string, number> = {
+                      awaiting_upload: 0,
+                      uploaded: 1,
+                      processing: 1,
+                      converting: 1,
+                      packaging: 2,
+                      ready: 3,
+                    };
+                    const currentIdx = order[job.status] ?? 1;
+                    const headlines: Record<string, string> = {
+                      awaiting_upload: "Uploading your document",
+                      uploaded: "Converting to slides",
+                      processing: "Converting to slides",
+                      converting: "Converting to slides",
+                      packaging: "Packaging your SCORM zip",
+                    };
+                    return (
+                      <>
+                        <h4 className="text-lg font-medium">
+                          {headlines[job.status] ?? "Working on it"}
+                        </h4>
+                        <p className="text-sm text-muted-foreground max-w-sm">
+                          We rasterize your file, then bundle it into a SCORM 1.2 and 2004 zip. This usually takes 10–30 seconds.
+                        </p>
+                        <div className="flex items-center justify-center gap-2 pt-1">
+                          {stages.map((s, i) => {
+                            const done = i < currentIdx;
+                            const active = i === currentIdx;
+                            return (
+                              <div key={s.key} className="flex items-center gap-2">
+                                <div
+                                  className={
+                                    "px-2.5 py-1 rounded-full text-xs font-medium border " +
+                                    (done
+                                      ? "bg-emerald-50 text-emerald-700 border-emerald-200"
+                                      : active
+                                        ? "bg-primary/10 text-primary border-primary/30"
+                                        : "bg-muted text-muted-foreground border-border")
+                                  }
+                                >
+                                  {s.label}
+                                </div>
+                                {i < stages.length - 1 && (
+                                  <div className="w-4 h-px bg-border" />
+                                )}
+                              </div>
+                            );
+                          })}
+                        </div>
+                      </>
+                    );
+                  })()}
                 </div>
               )}
 
