@@ -39,12 +39,20 @@ export function useReveal(): void {
 
 /**
  * Adds an `is-scrolled` class to the sticky landing nav once the user
- * has scrolled past 8px, mirroring the prototype's behavior.
+ * has scrolled past 8px, mirroring the prototype's behavior. No-ops
+ * entirely when the user prefers reduced motion — the nav still works,
+ * it just doesn't pick up the soft shadow/blur transition on scroll.
  */
 export function useStickyNavShadow(): void {
   useEffect(() => {
     const nav = document.getElementById("landing-nav");
     if (!nav) return;
+
+    const reduced =
+      typeof window !== "undefined" &&
+      window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+    if (reduced) return;
+
     const update = () => {
       if (window.scrollY > 8) nav.classList.add("is-scrolled");
       else nav.classList.remove("is-scrolled");

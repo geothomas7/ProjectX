@@ -82,6 +82,13 @@
 
 .landing-root * { box-sizing: border-box; }
 
+/* Smooth in-page anchor scrolling for nav/CTA jumps to #waitlist etc.
+   Scoped via :has() so we don't change scroll behavior for the rest of
+   the app, and disabled entirely when the user prefers reduced motion. */
+@media (prefers-reduced-motion: no-preference) {
+  html:has(.landing-root) { scroll-behavior: smooth; }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .landing-root, .landing-root *, .landing-root *::before, .landing-root *::after {
     animation-duration: 0.001ms !important;
