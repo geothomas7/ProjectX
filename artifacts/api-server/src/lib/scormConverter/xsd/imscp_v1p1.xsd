@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema"
+  targetNamespace="http://www.imsglobal.org/xsd/imscp_v1p1"
+  xmlns="http://www.imsglobal.org/xsd/imscp_v1p1"
+  elementFormDefault="qualified">
+  <xs:element name="manifest"/>
+  <xs:element name="metadata"/>
+  <xs:element name="organizations"/>
+  <xs:element name="organization"/>
+  <xs:element name="item"/>
+  <xs:element name="title" type="xs:string"/>
+  <xs:element name="resources"/>
+  <xs:element name="resource"/>
+  <xs:element name="file"/>
+</xs:schema>

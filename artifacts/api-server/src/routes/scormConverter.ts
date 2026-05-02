@@ -217,6 +217,8 @@ router.post(
       jobId: job.id,
       originalFilename: job.originalFilename,
       courseTitle,
+      scormVersion,
+      fileType: job.contentType,
       source: "scorm-converter",
     });
 
@@ -361,11 +363,16 @@ router.get(
   },
 );
 
+// One per process. If neither env secret is set, fall back to a random
+// secret generated at boot — this still rotates the gate token every
+// restart but never falls back to a hard-coded value an attacker could
+// reproduce from the source.
+const RUNTIME_DOWNLOAD_SECRET = crypto.randomBytes(32).toString("hex");
 function downloadSecret(): string {
   return (
     process.env.SCORM_DOWNLOAD_SECRET ||
     process.env.SESSION_SECRET ||
-    "dev-scorm-secret-change-me"
+    RUNTIME_DOWNLOAD_SECRET
   );
 }
 

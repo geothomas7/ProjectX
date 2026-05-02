@@ -62,6 +62,8 @@ export const scormConverterLeadsTable = pgTable(
     jobId: uuid("job_id"),
     originalFilename: text("original_filename"),
     courseTitle: text("course_title"),
+    scormVersion: text("scorm_version"),
+    fileType: text("file_type"),
     source: text("source").notNull().default("scorm-converter"),
     createdAt: timestamp("created_at", { withTimezone: true })
       .notNull()

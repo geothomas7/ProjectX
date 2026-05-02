@@ -230,6 +230,9 @@ importers:
       resend:
         specifier: ^6.12.2
         version: 6.12.2
+      scorm-again:
+        specifier: ^3.0.4
+        version: 3.0.4
       stripe:
         specifier: ^22.0.2
         version: 22.0.2(@types/node@25.3.5)
@@ -3957,6 +3960,10 @@ packages:
   scheduler@0.26.0:
     resolution: {integrity: sha512-NlHwttCI/l5gCPR3D1nNXtWABUmBwvZpEQiD4IXSbIDq8BzLIK/7Ir5gTFSGZDUu37K5cMNp0hFtzO38sC7gWA==}
 
+  scorm-again@3.0.4:
+    resolution: {integrity: sha512-JeLTOqMBR5vyt6mddpMKdZ5vwaP6CK0hqm902mzGfRr0yFFDQiwu0F4x/92uN8yHj1nHZlyq5Fp9ngDrUyMmXQ==}
+    engines: {node: '>=20.0.0'}
+
   secure-json-parse@4.1.0:
     resolution: {integrity: sha512-l4KnYfEyqYJxDwlNVyRfO2E4NTHfMKAWdUuA8J0yve2Dz/E/PdBepY03RvyJpssIpRFwJoCD55wA+mEDs6ByWA==}
 
@@ -7561,6 +7568,8 @@ snapshots:
       xmlchars: 2.2.0
 
   scheduler@0.26.0: {}
+
+  scorm-again@3.0.4: {}
 
   secure-json-parse@4.1.0: {}
 

@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema"
+  targetNamespace="http://www.imsglobal.org/xsd/ims_xml"
+  xmlns="http://www.imsglobal.org/xsd/ims_xml"
+  elementFormDefault="unqualified">
+  <xs:attribute name="lang" type="xs:language"/>
+</xs:schema>

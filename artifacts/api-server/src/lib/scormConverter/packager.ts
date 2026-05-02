@@ -1,5 +1,32 @@
 import archiver from "archiver";
 import { PassThrough, Readable } from "stream";
+import { readFileSync } from "fs";
+import path from "path";
+import { createRequire } from "module";
+
+const requireFromHere = createRequire(import.meta.url);
+
+function loadScormAgain(version: ScormVersion): Buffer {
+  const subpath = version === "1.2" ? "scorm-again/scorm12/min" : "scorm-again/scorm2004/min";
+  const resolved = requireFromHere.resolve(subpath);
+  return readFileSync(resolved);
+}
+
+const XSD_DIR = path.join(
+  path.dirname(new URL(import.meta.url).pathname),
+  "xsd",
+);
+function loadXsd(name: string): Buffer {
+  // In the bundled server build (esbuild), __dirname-style resolution can
+  // diverge. Fall back to a sibling ../scormConverter/xsd path if needed.
+  try {
+    return readFileSync(path.join(XSD_DIR, name));
+  } catch {
+    return readFileSync(
+      path.join(process.cwd(), "src/lib/scormConverter/xsd", name),
+    );
+  }
+}
 
 export type ScormVersion = "1.2" | "2004";
 
@@ -24,9 +51,9 @@ export interface PackageOptions {
  *   - index.html (slide viewer)
  *   - viewer.css, viewer.js, scorm-api.js
  *   - slides/page-NNN.png
- * Schema XSDs are NOT bundled — most LMSs validate only the manifest's
- * structure. Bundling the IMS XSDs would inflate the zip and add no real
- * compatibility wins for SCORM 1.2.
+ * The package bundles the canonical ADL/IMS XSD shells referenced by
+ * imsmanifest.xml's xsi:schemaLocation, plus the MIT-licensed scorm-again
+ * runtime so the SCO can talk to any LMS API surface.
  */
 export function buildScormZip(opts: PackageOptions): Readable {
   const out = new PassThrough();
@@ -52,6 +79,27 @@ export function buildScormZip(opts: PackageOptions): Readable {
   archive.append(VIEWER_CSS, { name: "viewer.css" });
   archive.append(VIEWER_JS, { name: "viewer.js" });
   archive.append(SCORM_API_JS, { name: "scorm-api.js" });
+  archive.append(loadScormAgain(opts.scormVersion), {
+    name: "scorm-again.min.js",
+  });
+
+  // Bundle XSD shells so the manifest's xsi:schemaLocation hints resolve
+  // locally for any SCORM validator that does runtime XSD lookup.
+  if (opts.scormVersion === "1.2") {
+    archive.append(loadXsd("ims_xml.xsd"), { name: "ims_xml.xsd" });
+    archive.append(loadXsd("imscp_rootv1p1p2.xsd"), {
+      name: "imscp_rootv1p1p2.xsd",
+    });
+    archive.append(loadXsd("adlcp_rootv1p2.xsd"), {
+      name: "adlcp_rootv1p2.xsd",
+    });
+  } else {
+    archive.append(loadXsd("imscp_v1p1.xsd"), { name: "imscp_v1p1.xsd" });
+    archive.append(loadXsd("adlcp_v1p3.xsd"), { name: "adlcp_v1p3.xsd" });
+    archive.append(loadXsd("adlseq_v1p3.xsd"), { name: "adlseq_v1p3.xsd" });
+    archive.append(loadXsd("adlnav_v1p3.xsd"), { name: "adlnav_v1p3.xsd" });
+    archive.append(loadXsd("imsss_v1p0.xsd"), { name: "imsss_v1p0.xsd" });
+  }
 
   for (const slide of opts.slides) {
     archive.append(slide.png, { name: `slides/${slide.filename}` });
@@ -80,7 +128,9 @@ function buildManifest12(
 <manifest identifier="${courseId}" version="1.2"
   xmlns="http://www.imsproject.org/xsd/imscp_rootv1p1p2"
   xmlns:adlcp="http://www.adlnet.org/xsd/adlcp_rootv1p2"
-  xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
+  xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+  xsi:schemaLocation="http://www.imsproject.org/xsd/imscp_rootv1p1p2 imscp_rootv1p1p2.xsd
+                      http://www.adlnet.org/xsd/adlcp_rootv1p2 adlcp_rootv1p2.xsd">
   <metadata>
     <schema>ADL SCORM</schema>
     <schemaversion>1.2</schemaversion>
@@ -100,6 +150,10 @@ function buildManifest12(
       <file href="viewer.css"/>
       <file href="viewer.js"/>
       <file href="scorm-api.js"/>
+      <file href="scorm-again.min.js"/>
+      <file href="ims_xml.xsd"/>
+      <file href="imscp_rootv1p1p2.xsd"/>
+      <file href="adlcp_rootv1p2.xsd"/>
 ${Array.from({ length: slideCount })
   .map(
     (_, i) =>
@@ -125,7 +179,12 @@ function buildManifest2004(
   xmlns:adlseq="http://www.adlnet.org/xsd/adlseq_v1p3"
   xmlns:adlnav="http://www.adlnet.org/xsd/adlnav_v1p3"
   xmlns:imsss="http://www.imsglobal.org/xsd/imsss"
-  xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
+  xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+  xsi:schemaLocation="http://www.imsglobal.org/xsd/imscp_v1p1 imscp_v1p1.xsd
+                      http://www.adlnet.org/xsd/adlcp_v1p3 adlcp_v1p3.xsd
+                      http://www.adlnet.org/xsd/adlseq_v1p3 adlseq_v1p3.xsd
+                      http://www.adlnet.org/xsd/adlnav_v1p3 adlnav_v1p3.xsd
+                      http://www.imsglobal.org/xsd/imsss imsss_v1p0.xsd">
   <metadata>
     <schema>ADL SCORM</schema>
     <schemaversion>2004 3rd Edition</schemaversion>
@@ -144,6 +203,12 @@ function buildManifest2004(
       <file href="viewer.css"/>
       <file href="viewer.js"/>
       <file href="scorm-api.js"/>
+      <file href="scorm-again.min.js"/>
+      <file href="imscp_v1p1.xsd"/>
+      <file href="adlcp_v1p3.xsd"/>
+      <file href="adlseq_v1p3.xsd"/>
+      <file href="adlnav_v1p3.xsd"/>
+      <file href="imsss_v1p0.xsd"/>
 ${Array.from({ length: slideCount })
   .map(
     (_, i) =>
@@ -172,6 +237,7 @@ function buildIndexHtml(title: string, slides: PackageSlide[]): string {
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>${safeTitle}</title>
   <link rel="stylesheet" href="viewer.css" />
+  <script src="scorm-again.min.js"></script>
 </head>
 <body>
   <main class="viewer">

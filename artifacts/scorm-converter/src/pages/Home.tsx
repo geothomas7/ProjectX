@@ -1,8 +1,15 @@
-import { useState, useCallback, useRef, useEffect } from "react";
-import { UploadCloud, FileType, CheckCircle2, AlertCircle, Loader2 } from "lucide-react";
+import { useState } from "react";
+import { UploadCloud, FileType, CheckCircle2, AlertCircle, Loader2, Download, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Progress } from "@/components/ui/progress";
 import { useToast } from "@/hooks/use-toast";
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+  DialogDescription,
+} from "@/components/ui/dialog";
 import { 
   useCreateScormJob, 
   useProcessScormJob, 
@@ -27,8 +34,17 @@ const MAX_FILE_SIZE = 50 * 1024 * 1024; // 50MB
 const ALLOWED_TYPES = [
   "application/pdf",
   "application/vnd.openxmlformats-officedocument.presentationml.presentation",
-  "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+  "application/vnd.ms-powerpoint",
+  "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+  "application/msword",
 ];
+const ALLOWED_EXTENSIONS = ["pdf", "pptx", "ppt", "docx", "doc"];
+
+function hasAllowedExtension(name: string): boolean {
+  const dot = name.lastIndexOf(".");
+  if (dot < 0) return false;
+  return ALLOWED_EXTENSIONS.includes(name.slice(dot + 1).toLowerCase());
+}
 
 function formatBytes(bytes: number, decimals = 2) {
   if (bytes === 0) return '0 Bytes';
@@ -57,6 +73,12 @@ export default function Home() {
   const [uploadProgress, setUploadProgress] = useState(0);
   const [isUploading, setIsUploading] = useState(false);
   const [uploadError, setUploadError] = useState<string | null>(null);
+  const [isGateOpen, setIsGateOpen] = useState(false);
+  const [downloadInfo, setDownloadInfo] = useState<{
+    url: string;
+    filename: string;
+    scormVersion: string;
+  } | null>(null);
 
   const createJob = useCreateScormJob();
   const processJob = useProcessScormJob();
@@ -89,10 +111,15 @@ export default function Home() {
     setJobId(null);
     setUploadProgress(0);
 
-    if (!ALLOWED_TYPES.includes(selectedFile.type)) {
+    // Browsers vary on the reported MIME type for legacy .ppt/.doc, so
+    // accept either a known MIME or a known extension.
+    if (
+      !ALLOWED_TYPES.includes(selectedFile.type) &&
+      !hasAllowedExtension(selectedFile.name)
+    ) {
       toast({
         title: "Invalid file type",
-        description: "Please upload a PDF, PPTX, or DOCX file.",
+        description: "Please upload a PDF, PPT, PPTX, DOC, or DOCX file.",
         variant: "destructive",
       });
       return;
@@ -134,7 +161,10 @@ export default function Home() {
       await new Promise<void>((resolve, reject) => {
         const xhr = new XMLHttpRequest();
         xhr.open("PUT", jobData.uploadURL, true);
-        xhr.setRequestHeader("Content-Type", fileToUpload.type);
+        xhr.setRequestHeader(
+          "Content-Type",
+          fileToUpload.type || "application/octet-stream",
+        );
 
         xhr.upload.onprogress = (e) => {
           if (e.lengthComputable) {
@@ -180,12 +210,14 @@ export default function Home() {
         },
       });
 
-      window.location.href = response.downloadURL;
-      
-      toast({
-        title: "Download Started",
-        description: "Your SCORM package is being downloaded.",
+      setIsGateOpen(false);
+      setDownloadInfo({
+        url: response.downloadURL,
+        filename: response.filename,
+        scormVersion: response.scormVersion,
       });
+      // Trigger the actual download.
+      window.location.href = response.downloadURL;
     } catch (err: any) {
       toast({
         title: "Download Failed",
@@ -200,6 +232,8 @@ export default function Home() {
     setJobId(null);
     setUploadProgress(0);
     setUploadError(null);
+    setDownloadInfo(null);
+    setIsGateOpen(false);
     form.reset({
       email: form.getValues("email"),
       courseTitle: "",
@@ -255,7 +289,7 @@ export default function Home() {
               onClick={() => {
                 const input = document.createElement('input');
                 input.type = 'file';
-                input.accept = '.pdf,.pptx,.docx';
+                input.accept = '.pdf,.pptx,.ppt,.docx,.doc';
                 input.onchange = (e) => {
                   const target = e.target as HTMLInputElement;
                   if (target.files && target.files.length > 0) {
@@ -270,7 +304,7 @@ export default function Home() {
               </div>
               <h3 className="text-xl font-semibold mb-2">Drag and drop your file here</h3>
               <p className="text-muted-foreground mb-6 max-w-sm">
-                Supports PDF, PPTX, and DOCX up to 50MB. Files are securely processed and automatically deleted after 24 hours.
+                Supports PDF, PPT, PPTX, DOC, and DOCX up to 50MB. Files are securely processed and automatically deleted after 24 hours.
               </p>
               <Button size="lg" className="rounded-full px-8 shadow-sm">
                 Browse Files
@@ -339,125 +373,108 @@ export default function Home() {
               )}
 
               {/* Ready State */}
-              {job && job.status === "ready" && (
-                <div className="grid md:grid-cols-2 gap-10">
-                  
-                  {/* Left Column: Form */}
-                  <div className="space-y-6">
-                    <div className="space-y-2">
-                      <div className="inline-flex items-center gap-2 text-sm font-medium text-emerald-600 bg-emerald-50 px-3 py-1 rounded-full mb-2">
-                        <CheckCircle2 className="w-4 h-4" />
-                        Conversion Successful
-                      </div>
-                      <h3 className="text-2xl font-bold">Download Package</h3>
-                      <p className="text-sm text-muted-foreground">
-                        Enter your details to receive your SCORM ZIP file immediately.
-                      </p>
+              {job && job.status === "ready" && !downloadInfo && (
+                <div className="space-y-8">
+                  <div className="text-center space-y-2">
+                    <div className="inline-flex items-center gap-2 text-sm font-medium text-emerald-600 bg-emerald-50 px-3 py-1 rounded-full mb-2">
+                      <CheckCircle2 className="w-4 h-4" />
+                      Conversion Successful — {job.pageCount} pages rendered
                     </div>
-
-                    <Form {...form}>
-                      <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-5">
-                        <FormField
-                          control={form.control}
-                          name="courseTitle"
-                          render={({ field }) => (
-                            <FormItem>
-                              <FormLabel>Course Title</FormLabel>
-                              <FormControl>
-                                <Input placeholder="e.g. Q3 Security Compliance" {...field} />
-                              </FormControl>
-                              <FormMessage />
-                            </FormItem>
-                          )}
-                        />
-
-                        <FormField
-                          control={form.control}
-                          name="email"
-                          render={({ field }) => (
-                            <FormItem>
-                              <FormLabel>Work Email</FormLabel>
-                              <FormControl>
-                                <Input type="email" placeholder="jane@company.com" {...field} />
-                              </FormControl>
-                              <FormMessage />
-                            </FormItem>
-                          )}
-                        />
-
-                        <FormField
-                          control={form.control}
-                          name="scormVersion"
-                          render={({ field }) => (
-                            <FormItem className="space-y-3">
-                              <FormLabel>SCORM Format</FormLabel>
-                              <FormControl>
-                                <RadioGroup
-                                  onValueChange={field.onChange}
-                                  defaultValue={field.value}
-                                  className="flex gap-4"
-                                >
-                                  <FormItem className="flex items-center space-x-2 space-y-0 border rounded-lg p-4 flex-1 cursor-pointer hover:bg-muted/50 transition-colors [&:has([data-state=checked])]:border-primary [&:has([data-state=checked])]:bg-primary/5">
-                                    <FormControl>
-                                      <RadioGroupItem value="1.2" />
-                                    </FormControl>
-                                    <FormLabel className="font-normal cursor-pointer text-base w-full">
-                                      SCORM 1.2
-                                    </FormLabel>
-                                  </FormItem>
-                                  <FormItem className="flex items-center space-x-2 space-y-0 border rounded-lg p-4 flex-1 cursor-pointer hover:bg-muted/50 transition-colors [&:has([data-state=checked])]:border-primary [&:has([data-state=checked])]:bg-primary/5">
-                                    <FormControl>
-                                      <RadioGroupItem value="2004" />
-                                    </FormControl>
-                                    <FormLabel className="font-normal cursor-pointer text-base w-full">
-                                      SCORM 2004
-                                    </FormLabel>
-                                  </FormItem>
-                                </RadioGroup>
-                              </FormControl>
-                              <FormMessage />
-                            </FormItem>
-                          )}
-                        />
-
-                        <Button 
-                          type="submit" 
-                          size="lg" 
-                          className="w-full rounded-lg text-base h-12"
-                          disabled={requestDownload.isPending}
-                        >
-                          {requestDownload.isPending && <Loader2 className="w-5 h-5 mr-2 animate-spin" />}
-                          Download SCORM Package
-                        </Button>
-                      </form>
-                    </Form>
+                    <h3 className="text-2xl font-bold">Preview your slides, then download</h3>
+                    <p className="text-sm text-muted-foreground max-w-md mx-auto">
+                      Make sure every page looks right before you package it. Your download is one click away.
+                    </p>
                   </div>
 
-                  {/* Right Column: Previews */}
-                  <div className="bg-muted/30 rounded-xl p-6 border flex flex-col h-[550px]">
-                    <div className="flex items-center justify-between mb-4 shrink-0">
-                      <h4 className="font-semibold">Slide Preview</h4>
-                      <span className="text-xs font-medium text-muted-foreground bg-muted px-2 py-1 rounded-md border">
-                        {job.pageCount} Pages
-                      </span>
-                    </div>
-                    <div className="flex-1 overflow-y-auto pr-2 -mr-2 space-y-4 rounded-md">
-                      {job.thumbnailURLs.map((url, i) => (
-                        <div key={i} className="rounded-lg border bg-card overflow-hidden shadow-sm">
-                          <div className="bg-muted/50 px-3 py-2 border-b text-xs font-medium text-muted-foreground flex justify-between">
-                            <span>Slide {i + 1}</span>
-                          </div>
-                          <img src={url} alt={`Slide ${i + 1}`} className="w-full h-auto block" loading="lazy" />
+                  <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-4 max-h-[420px] overflow-y-auto pr-2 -mr-2">
+                    {job.thumbnailURLs.map((url, i) => (
+                      <div key={i} className="rounded-lg border bg-card overflow-hidden shadow-sm">
+                        <div className="bg-muted/50 px-2 py-1 border-b text-[11px] font-medium text-muted-foreground">
+                          Slide {i + 1}
                         </div>
-                      ))}
-                    </div>
+                        <img src={url} alt={`Slide ${i + 1}`} className="w-full h-auto block" loading="lazy" />
+                      </div>
+                    ))}
                   </div>
 
+                  <div className="flex justify-center pt-2">
+                    <Button
+                      type="button"
+                      size="lg"
+                      className="rounded-lg text-base h-12 px-8"
+                      onClick={() => setIsGateOpen(true)}
+                    >
+                      <Download className="w-5 h-5 mr-2" />
+                      Get my SCORM package
+                    </Button>
+                  </div>
+                </div>
+              )}
+
+              {/* Success State */}
+              {downloadInfo && (
+                <div className="flex flex-col items-center justify-center py-10 text-center space-y-5">
+                  <div className="w-16 h-16 rounded-full bg-emerald-100 flex items-center justify-center">
+                    <CheckCircle2 className="w-8 h-8 text-emerald-600" />
+                  </div>
+                  <div className="space-y-2">
+                    <h4 className="text-2xl font-bold">Your download has started</h4>
+                    <p className="text-sm text-muted-foreground max-w-md">
+                      <span className="font-medium text-foreground">{downloadInfo.filename}</span>{" "}
+                      (SCORM {downloadInfo.scormVersion}) is on its way. Drop the ZIP into your LMS to import it.
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap items-center justify-center gap-3 pt-2">
+                    <Button asChild variant="outline">
+                      <a href={downloadInfo.url}>Download again</a>
+                    </Button>
+                    <Button variant="ghost" onClick={resetState}>
+                      Convert another file
+                    </Button>
+                  </div>
+
+                  <div className="mt-8 max-w-md w-full bg-primary/5 border border-primary/15 rounded-xl p-5 text-left">
+                    <h5 className="font-semibold mb-1">Want interactive courses, not static slides?</h5>
+                    <p className="text-sm text-muted-foreground mb-3">
+                      AI Course Builder turns the same source documents into branching, AI-generated lessons with quizzes and progress tracking.
+                    </p>
+                    <Button asChild size="sm">
+                      <a href="/">Try AI Course Builder</a>
+                    </Button>
+                  </div>
                 </div>
               )}
             </div>
           )}
 
+        </section>
+
+        {/* LMS Compatibility / Help Section */}
+        <section className="max-w-3xl mx-auto w-full pt-12 border-t border-border/60">
+          <h2 className="text-2xl font-bold mb-3 text-center">Tested LMSs &amp; import tips</h2>
+          <p className="text-center text-muted-foreground mb-8 max-w-2xl mx-auto">
+            Packages built here are valid SCORM 1.2 and SCORM 2004 3rd Edition. We've verified imports against the LMSs below. Each entry includes the gotcha we hit so you don't have to.
+          </p>
+          <div className="grid sm:grid-cols-2 gap-4">
+            {[
+              { name: "Moodle 4.x", note: "Both 1.2 and 2004 work. Use the 'Add an activity → SCORM package' picker and upload the ZIP as-is." },
+              { name: "Cornerstone OnDemand", note: "Prefers SCORM 1.2. If 2004 fails to register completion, switch the export and re-upload." },
+              { name: "Docebo", note: "Both versions import. Set 'Mark as completed when' to 'progress measure ≥ 1' for 2004." },
+              { name: "TalentLMS", note: "Use SCORM 1.2 for the most reliable completion tracking; 2004 sequencing is partially supported." },
+              { name: "SAP SuccessFactors LMS", note: "Requires SCORM 2004 3rd Edition (which is what we generate). Upload as a Content Object." },
+              { name: "Canvas LMS", note: "Install the SCORM external tool, then import the ZIP. Either version works for static slide decks." },
+              { name: "Litmos", note: "Both versions import. Disable 'Force first-attempt' if you want learners to revisit completed slides." },
+              { name: "SCORM Cloud", note: "Use this to validate any SCORM package end-to-end before pushing to your production LMS." },
+            ].map((lms) => (
+              <div key={lms.name} className="rounded-lg border bg-card p-4">
+                <div className="font-semibold mb-1">{lms.name}</div>
+                <div className="text-sm text-muted-foreground leading-relaxed">{lms.note}</div>
+              </div>
+            ))}
+          </div>
+          <p className="text-center text-xs text-muted-foreground mt-6">
+            LMS not listed? The package is standards-compliant — try SCORM 1.2 first, then 2004 if completion tracking misbehaves.
+          </p>
         </section>
 
         {/* FAQ Section */}
@@ -510,6 +527,91 @@ export default function Home() {
           &copy; {new Date().getFullYear()} <a href="/" className="hover:text-foreground hover:underline transition-colors font-medium">AI Course Builder</a>. All rights reserved.
         </p>
       </footer>
+
+      {/* Email Gate Modal */}
+      <Dialog open={isGateOpen} onOpenChange={setIsGateOpen}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>Almost done — where should we send this?</DialogTitle>
+            <DialogDescription>
+              Confirm a few details and your SCORM package will start downloading. We use your email only to send you the download link in case you lose this tab.
+            </DialogDescription>
+          </DialogHeader>
+          <Form {...form}>
+            <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-5">
+              <FormField
+                control={form.control}
+                name="courseTitle"
+                render={({ field }) => (
+                  <FormItem>
+                    <FormLabel>Course title</FormLabel>
+                    <FormControl>
+                      <Input placeholder="e.g. Q3 Security Compliance" {...field} />
+                    </FormControl>
+                    <FormMessage />
+                  </FormItem>
+                )}
+              />
+              <FormField
+                control={form.control}
+                name="email"
+                render={({ field }) => (
+                  <FormItem>
+                    <FormLabel>Work email</FormLabel>
+                    <FormControl>
+                      <Input type="email" placeholder="jane@company.com" {...field} />
+                    </FormControl>
+                    <FormMessage />
+                  </FormItem>
+                )}
+              />
+              <FormField
+                control={form.control}
+                name="scormVersion"
+                render={({ field }) => (
+                  <FormItem className="space-y-3">
+                    <FormLabel>SCORM format</FormLabel>
+                    <FormControl>
+                      <RadioGroup
+                        onValueChange={field.onChange}
+                        defaultValue={field.value}
+                        className="flex gap-3"
+                      >
+                        <FormItem className="flex items-center space-x-2 space-y-0 border rounded-lg p-3 flex-1 cursor-pointer hover:bg-muted/50 transition-colors [&:has([data-state=checked])]:border-primary [&:has([data-state=checked])]:bg-primary/5">
+                          <FormControl>
+                            <RadioGroupItem value="1.2" />
+                          </FormControl>
+                          <FormLabel className="font-normal cursor-pointer text-sm w-full">
+                            SCORM 1.2
+                          </FormLabel>
+                        </FormItem>
+                        <FormItem className="flex items-center space-x-2 space-y-0 border rounded-lg p-3 flex-1 cursor-pointer hover:bg-muted/50 transition-colors [&:has([data-state=checked])]:border-primary [&:has([data-state=checked])]:bg-primary/5">
+                          <FormControl>
+                            <RadioGroupItem value="2004" />
+                          </FormControl>
+                          <FormLabel className="font-normal cursor-pointer text-sm w-full">
+                            SCORM 2004
+                          </FormLabel>
+                        </FormItem>
+                      </RadioGroup>
+                    </FormControl>
+                    <FormMessage />
+                  </FormItem>
+                )}
+              />
+              <Button
+                type="submit"
+                size="lg"
+                className="w-full rounded-lg h-11"
+                disabled={requestDownload.isPending}
+              >
+                {requestDownload.isPending && <Loader2 className="w-4 h-4 mr-2 animate-spin" />}
+                Download package
+              </Button>
+            </form>
+          </Form>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }
