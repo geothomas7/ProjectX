@@ -221,27 +221,22 @@ foreground` is dark ink (`#1A1917`) so any label rendered ON a solid amber
 surface still hits 5.2:1 AA. For amber TEXT directly on the stone background,
 use `--accent-text` (`#7A4800`) to hit the 7:1 threshold.
 
-## Operator handoff — back-fill old defaults
+## Migration: `2026-05-02_brand-c-backfill.sql`
 
 The Drizzle schema in `lib/db/src/schema/users.ts` now defaults to the new
-hexes, and `drizzle-kit push` will move the column DEFAULT on prod when the
-next deploy runs. Existing users that were created on the old defaults
+hexes, and `drizzle-kit push` will move the column DEFAULT on prod on the
+next deploy. Existing users that were created on the old defaults
 (`#0F4C5C` / `#E8963E`) need a one-shot back-fill so they pick up the new
-platform palette automatically. The migration only touches rows that still
-match the OLD defaults — anyone who has personalised their branding on
-`/settings/branding` is left alone.
+platform palette automatically.
 
-Run once on each environment after `drizzle-kit push`:
+This is shipped as an idempotent SQL migration at
+`lib/db/migrations/2026-05-02_brand-c-backfill.sql`, applied by the runner
+at `lib/db/migrations/run.mjs` and wired into `scripts/post-merge.sh` (which
+runs automatically after each task merge in dev and after each deploy in
+prod). Applied migrations are tracked in the `_app_migrations` table, so
+re-running is a no-op.
 
-```sql
--- Move column defaults (idempotent, also handled by drizzle-kit push)
-ALTER TABLE users ALTER COLUMN primary_color SET DEFAULT '#2B4B6F';
-ALTER TABLE users ALTER COLUMN accent_color  SET DEFAULT '#C47A2E';
-
--- Back-fill rows that are still on the OLD platform defaults only
-UPDATE users SET primary_color = '#2B4B6F' WHERE primary_color = '#0F4C5C';
-UPDATE users SET accent_color  = '#C47A2E' WHERE accent_color  = '#E8963E';
-```
-
-This was already applied to the development database during Task #42 (22 rows
-updated).
+The migration's `UPDATE` only matches rows whose values are exactly the
+OLD defaults — users who personalised their branding on `/settings/branding`
+are left untouched. The development database was migrated during Task #42
+(22 rows back-filled).

@@ -415,8 +415,8 @@ router.get("/courses/:id/export-scorm", requireAuth, requirePro, async (req, res
     courseTitle: course.title,
     modules: fullModules,
     passThreshold: 80,
-    primaryColor: "#2B4B6F",
-    accentColor: "#C47A2E",
+    primaryColor: "#0F4C5C",
+    accentColor: "#E8963E",
   });
 
   const safeTitle = course.title.replace(/[^a-z0-9]/gi, "-").toLowerCase();
