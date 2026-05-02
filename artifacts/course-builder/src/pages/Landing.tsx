@@ -1,94 +1,19 @@
 import { useState } from "react";
+import { useForm, type SubmitHandler, type FieldError } from "react-hook-form";
+import { zodResolver } from "@hookform/resolvers/zod";
 import { useDocumentTitle } from "@/hooks/use-document-title";
 import { useReveal, useStickyNavShadow } from "@/hooks/useReveal";
+import {
+  COUNTRY_OPTIONS,
+  INDUSTRY_OPTIONS,
+  SIZE_OPTIONS,
+  WAITLIST_DEFAULTS,
+  waitlistFormSchema,
+  type WaitlistFormValues,
+} from "@/lib/landingForm";
 import "./landing.css";
 
 const basePath = import.meta.env.BASE_URL.replace(/\/$/, "");
-
-const SIZE_OPTIONS = ["1-10", "11-50", "51-200", "201-500", "501-2000", "2000+"];
-const INDUSTRY_OPTIONS = [
-  "Construction",
-  "Manufacturing",
-  "Healthcare",
-  "Retail",
-  "Hospitality",
-  "Professional Services",
-  "Government / Public Sector",
-  "Education",
-  "Logistics / Warehousing",
-  "Other",
-];
-const COUNTRY_OPTIONS = [
-  "Canada",
-  "United States",
-  "United Kingdom",
-  "Ireland",
-  "Australia",
-  "New Zealand",
-  "Germany",
-  "France",
-  "Netherlands",
-  "Belgium",
-  "Sweden",
-  "Norway",
-  "Denmark",
-  "Finland",
-  "Spain",
-  "Italy",
-  "Portugal",
-  "Switzerland",
-  "Austria",
-  "Poland",
-  "Mexico",
-  "Brazil",
-  "Argentina",
-  "Chile",
-  "India",
-  "Singapore",
-  "Japan",
-  "South Korea",
-  "Other",
-];
-
-type FormState = {
-  fullName: string;
-  email: string;
-  role: string;
-  organizationName: string;
-  organizationSize: string;
-  industry: string;
-  country: string;
-  trainingNeed: string;
-  botcheck: string;
-};
-
-const EMPTY_FORM: FormState = {
-  fullName: "",
-  email: "",
-  role: "",
-  organizationName: "",
-  organizationSize: "",
-  industry: "",
-  country: "",
-  trainingNeed: "",
-  botcheck: "",
-};
-
-function validate(f: FormState): Partial<Record<keyof FormState, string>> {
-  const errs: Partial<Record<keyof FormState, string>> = {};
-  if (!f.fullName.trim()) errs.fullName = "Please enter your name.";
-  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(f.email.trim()))
-    errs.email = "Please enter a valid email address.";
-  if (!f.role.trim()) errs.role = "Please share your role.";
-  if (!f.organizationName.trim())
-    errs.organizationName = "Please enter your organization.";
-  if (!f.organizationSize) errs.organizationSize = "Please select a size.";
-  if (!f.industry) errs.industry = "Please select an industry.";
-  if (!f.country) errs.country = "Please select a country.";
-  if (!f.trainingNeed.trim())
-    errs.trainingNeed = "Tell us a bit about what you need to build.";
-  return errs;
-}
 
 function WordmarkMark() {
   return (
@@ -547,38 +472,28 @@ function Who() {
 }
 
 function Waitlist() {
-  const [form, setForm] = useState<FormState>(EMPTY_FORM);
-  const [errors, setErrors] = useState<Partial<Record<keyof FormState, string>>>(
-    {},
-  );
-  const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [submitted, setSubmitted] = useState(false);
 
-  const update =
-    (k: keyof FormState) =>
-    (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>) => {
-      setForm((f) => ({ ...f, [k]: e.target.value }));
-      if (errors[k]) setErrors((prev) => ({ ...prev, [k]: undefined }));
-    };
+  const {
+    register,
+    handleSubmit,
+    formState: { errors, isSubmitting },
+    setError,
+    setFocus,
+  } = useForm<WaitlistFormValues>({
+    resolver: zodResolver(waitlistFormSchema),
+    defaultValues: WAITLIST_DEFAULTS,
+    mode: "onSubmit",
+  });
 
-  async function onSubmit(e: React.FormEvent) {
-    e.preventDefault();
-    const errs = validate(form);
-    setErrors(errs);
-    if (Object.keys(errs).length > 0) {
-      const firstKey = Object.keys(errs)[0];
-      const el = document.getElementById(`f-${firstKey}`);
-      el?.focus();
-      return;
-    }
-    setSubmitting(true);
+  const onSubmit: SubmitHandler<WaitlistFormValues> = async (values) => {
     setSubmitError(null);
     try {
       const res = await fetch(`${basePath}/api/waitlist`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(form),
+        body: JSON.stringify(values),
       });
       if (!res.ok) {
         if (res.status === 429) {
@@ -586,12 +501,29 @@ function Waitlist() {
             "We've received a lot of signups from your network. Please try again in an hour.",
           );
         }
+        // Map server-side validation issues back into per-field errors so
+        // the form can show them inline (in addition to client-side zod).
+        if (res.status === 400) {
+          const body = (await res.json().catch(() => null)) as
+            | { issues?: { path: string; message: string }[] }
+            | null;
+          if (body?.issues?.length) {
+            for (const issue of body.issues) {
+              setError(issue.path as keyof WaitlistFormValues, {
+                type: "server",
+                message: issue.message,
+              });
+            }
+            // Focus the first server-flagged field.
+            setFocus(body.issues[0].path as keyof WaitlistFormValues);
+            return;
+          }
+        }
         throw new Error("submission_failed");
       }
       setSubmitted(true);
       setTimeout(() => {
-        const heading = document.getElementById("waitlist-success-heading");
-        heading?.focus();
+        document.getElementById("waitlist-success-heading")?.focus();
       }, 0);
     } catch (err) {
       setSubmitError(
@@ -599,10 +531,11 @@ function Waitlist() {
           ? err.message
           : "Something went wrong. Please email us at hello@courseai.com and we will add you manually.",
       );
-    } finally {
-      setSubmitting(false);
     }
-  }
+  };
+
+  // RHF hands us a `FieldError | undefined`; reduce to the message string.
+  const msg = (e?: FieldError) => e?.message;
 
   if (submitted) {
     return (
@@ -653,52 +586,50 @@ function Waitlist() {
             about you and we'll prioritize fits where we can actually help.
           </p>
 
-          <form className="lform" onSubmit={onSubmit} noValidate>
+          <form
+            className="lform"
+            onSubmit={handleSubmit(onSubmit)}
+            noValidate
+          >
             {/* Honeypot — hidden from real users + screen readers. */}
             <input
               type="text"
-              name="botcheck"
-              className="honeypot"
               tabIndex={-1}
               autoComplete="off"
               aria-hidden="true"
-              value={form.botcheck}
-              onChange={update("botcheck")}
+              className="honeypot"
+              {...register("botcheck")}
             />
 
             <Field
               id="fullName"
               label="Full name"
-              error={errors.fullName}
               autoComplete="name"
-              value={form.fullName}
-              onChange={update("fullName")}
+              error={msg(errors.fullName)}
+              registration={register("fullName")}
             />
             <Field
               id="email"
               label="Work email"
               type="email"
-              error={errors.email}
               autoComplete="email"
-              value={form.email}
-              onChange={update("email")}
+              error={msg(errors.email)}
+              registration={register("email")}
             />
             <Field
               id="role"
               label="Role / job title"
               placeholder="e.g., HR Manager, Safety Coordinator, L&D Lead"
-              error={errors.role}
               autoComplete="organization-title"
-              value={form.role}
-              onChange={update("role")}
+              error={msg(errors.role)}
+              registration={register("role")}
             />
             <Field
               id="organizationName"
               label="Organization name"
-              error={errors.organizationName}
               autoComplete="organization"
-              value={form.organizationName}
-              onChange={update("organizationName")}
+              error={msg(errors.organizationName)}
+              registration={register("organizationName")}
             />
 
             <SelectField
@@ -706,18 +637,16 @@ function Waitlist() {
               label="Organization size"
               placeholder="Select size…"
               options={SIZE_OPTIONS}
-              error={errors.organizationSize}
-              value={form.organizationSize}
-              onChange={update("organizationSize")}
+              error={msg(errors.organizationSize as FieldError | undefined)}
+              registration={register("organizationSize")}
             />
             <SelectField
               id="industry"
               label="Industry"
               placeholder="Select industry…"
               options={INDUSTRY_OPTIONS}
-              error={errors.industry}
-              value={form.industry}
-              onChange={update("industry")}
+              error={msg(errors.industry as FieldError | undefined)}
+              registration={register("industry")}
             />
 
             <SelectField
@@ -725,9 +654,8 @@ function Waitlist() {
               label="Country"
               placeholder="Select country…"
               options={COUNTRY_OPTIONS}
-              error={errors.country}
-              value={form.country}
-              onChange={update("country")}
+              error={msg(errors.country as FieldError | undefined)}
+              registration={register("country")}
               full
             />
 
@@ -739,15 +667,14 @@ function Waitlist() {
                 id="f-trainingNeed"
                 rows={4}
                 placeholder="e.g., annual OSHA Hazard Communication refresher for 200 warehouse workers, new-hire fire safety, CCPA training for office staff…"
-                value={form.trainingNeed}
-                onChange={update("trainingNeed")}
                 aria-invalid={errors.trainingNeed ? "true" : "false"}
                 aria-describedby={errors.trainingNeed ? "err-trainingNeed" : undefined}
                 data-testid="input-trainingNeed"
+                {...register("trainingNeed")}
               />
               {errors.trainingNeed && (
                 <p className="field-error" id="err-trainingNeed">
-                  {errors.trainingNeed}
+                  {msg(errors.trainingNeed)}
                 </p>
               )}
             </div>
@@ -756,10 +683,10 @@ function Waitlist() {
               <button
                 type="submit"
                 className="landing-btn landing-btn-primary landing-btn-lg"
-                disabled={submitting}
+                disabled={isSubmitting}
                 data-testid="button-waitlist-submit"
               >
-                {submitting ? "Submitting…" : "Request early access"}
+                {isSubmitting ? "Submitting…" : "Request early access"}
               </button>
             </div>
           </form>
@@ -792,24 +719,24 @@ function Waitlist() {
   );
 }
 
+type Reg = ReturnType<ReturnType<typeof useForm<WaitlistFormValues>>["register"]>;
+
 function Field({
   id,
   label,
   type = "text",
   placeholder,
   autoComplete,
-  value,
-  onChange,
   error,
+  registration,
 }: {
-  id: keyof FormState;
+  id: string;
   label: string;
   type?: string;
   placeholder?: string;
   autoComplete?: string;
-  value: string;
-  onChange: (e: React.ChangeEvent<HTMLInputElement>) => void;
   error?: string;
+  registration: Reg;
 }) {
   return (
     <div className={`lfield${error ? " has-error" : ""}`}>
@@ -819,11 +746,10 @@ function Field({
         type={type}
         placeholder={placeholder}
         autoComplete={autoComplete}
-        value={value}
-        onChange={onChange}
         aria-invalid={error ? "true" : "false"}
         aria-describedby={error ? `err-${id}` : undefined}
         data-testid={`input-${id}`}
+        {...registration}
       />
       {error && (
         <p className="field-error" id={`err-${id}`}>
@@ -839,38 +765,40 @@ function SelectField({
   label,
   placeholder,
   options,
-  value,
-  onChange,
   error,
+  registration,
   full,
 }: {
-  id: keyof FormState;
+  id: string;
   label: string;
   placeholder: string;
-  options: string[];
-  value: string;
-  onChange: (e: React.ChangeEvent<HTMLSelectElement>) => void;
+  options: readonly string[];
   error?: string;
+  registration: Reg;
   full?: boolean;
 }) {
   return (
     <div className={`lfield${full ? " full" : ""}${error ? " has-error" : ""}`}>
       <label htmlFor={`f-${id}`}>{label}</label>
-      <select
-        id={`f-${id}`}
-        value={value}
-        onChange={onChange}
-        aria-invalid={error ? "true" : "false"}
-        aria-describedby={error ? `err-${id}` : undefined}
-        data-testid={`select-${id}`}
-      >
-        <option value="">{placeholder}</option>
-        {options.map((o) => (
-          <option key={o} value={o}>
-            {o}
+      <div className="lselect">
+        <select
+          id={`f-${id}`}
+          aria-invalid={error ? "true" : "false"}
+          aria-describedby={error ? `err-${id}` : undefined}
+          data-testid={`select-${id}`}
+          defaultValue=""
+          {...registration}
+        >
+          <option value="" disabled>
+            {placeholder}
           </option>
-        ))}
-      </select>
+          {options.map((o) => (
+            <option key={o} value={o}>
+              {o}
+            </option>
+          ))}
+        </select>
+      </div>
       {error && (
         <p className="field-error" id={`err-${id}`}>
           {error}

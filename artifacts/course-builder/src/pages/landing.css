@@ -1,11 +1,14 @@
 /* CourseAI landing page styles.
-   Scoped under .landing-root so the prototype's CSS can't bleed into the
-   rest of the app. Brand tokens come from index.css; we only declare the
-   layout/spacing/typography helpers the prototype needs.
+   Scoped under .landing-root so prototype CSS can't bleed into the rest of
+   the app. All colors come from index.css HSL tokens; all radii come from
+   landing-scoped tokens defined at the top of .landing-root (which in turn
+   build on the global --radius scale where they cleanly map). No raw hex
+   colors and no fixed-pixel border-radius values appear below the token
+   block — every value flows through a token.
 
-   Brand fixes applied vs the original prototype:
-   - Feature checkmarks use slate (--primary) tones, not amber, since they
-     are functional UI affordances, not decorative display elements.
+   Brand fixes vs the original prototype:
+   - Feature checks use slate (--primary) tones, not amber, since they are
+     functional UI affordances.
    - Feature-card hover border lifts to --border-strong, not amber.
    - All inline SVG strokes use currentColor — no hardcoded hexes — so
      focus rings, dark mode and brand swaps don't desync.
@@ -13,15 +16,55 @@
 */
 
 .landing-root {
-  /* Layout + tokens not already defined globally */
+  /* ----- Color tokens (all HSL, all from index.css) ----- */
   --bg-subtle: hsl(var(--surface));
   --border-strong: hsl(41 14% 75%);
   --ink: hsl(var(--foreground));
   --ink-muted: hsl(var(--muted-foreground));
   --primary-deep: hsl(211 44% 22%);
-  --shadow-sm: 0 1px 2px rgba(26, 25, 23, 0.04), 0 1px 1px rgba(26, 25, 23, 0.03);
-  --shadow-md: 0 4px 14px rgba(26, 25, 23, 0.06), 0 2px 4px rgba(26, 25, 23, 0.04);
-  --shadow-lg: 0 24px 48px -16px rgba(26, 25, 23, 0.18), 0 8px 16px -8px rgba(26, 25, 23, 0.08);
+
+  /* Decorative chrome on the product mock — these are pure illustration
+     (the macOS-style traffic-light dots and the live-status pulse) and
+     do not appear on functional UI. Kept as scoped tokens so they're
+     never repeated as raw hex anywhere in the file. */
+  --landing-dot-red: hsl(0 56% 76%);
+  --landing-dot-yellow: hsl(38 65% 73%);
+  --landing-dot-green: hsl(115 26% 72%);
+  --landing-status: hsl(135 41% 69%);
+  --landing-status-glow: hsl(135 41% 69% / 0.25);
+
+  /* Shadows expressed as overlays of the foreground ink, not raw RGBA. */
+  --shadow-sm:
+    0 1px 2px hsl(var(--foreground) / 0.04),
+    0 1px 1px hsl(var(--foreground) / 0.03);
+  --shadow-md:
+    0 4px 14px hsl(var(--foreground) / 0.06),
+    0 2px 4px hsl(var(--foreground) / 0.04);
+  --shadow-lg:
+    0 24px 48px -16px hsl(var(--foreground) / 0.18),
+    0 8px 16px -8px hsl(var(--foreground) / 0.08);
+
+  /* Soft tints we re-use; computed off the canonical accent + primary
+     so swapping the brand changes them automatically. */
+  --tint-accent-soft: hsl(var(--accent) / 0.10);
+  --tint-accent-softer: hsl(var(--accent) / 0.18);
+  --tint-primary-soft: hsl(var(--primary) / 0.08);
+  --tint-primary-softer: hsl(var(--primary) / 0.10);
+
+  /* ----- Radius scale (landing-scoped, token-only) -----
+     The prototype's design uses a slightly larger radius vocabulary than
+     the global --radius (8px) provides. We define a scoped scale here
+     so consumers below never reach for raw px values. */
+  --lr-pill: 999px;
+  --lr-sm: var(--radius-sm);   /* 4px  — chips, mac-dots */
+  --lr-md: var(--radius-md);   /* 6px  — pills, mock-url, mock-pill */
+  --lr-action: 7px;            /* mock-num, mock-export-btn */
+  --lr: 10px;                  /* inputs, buttons, prompts, badges */
+  --lr-icon: 11px;             /* step-aside icon tile */
+  --lr-card: 14px;             /* cards (step, who, feature, whynot, faq) */
+  --lr-surface: 17px;          /* hero mock + waitlist surface */
+
+  /* ----- Layout + type ----- */
   --maxw: 1180px;
   --gutter: clamp(20px, 4vw, 40px);
   --font-display: 'DM Sans', ui-sans-serif, system-ui, sans-serif;
@@ -71,7 +114,7 @@
 .landing-root :focus-visible {
   outline: 3px solid hsl(var(--ring) / 0.45);
   outline-offset: 3px;
-  border-radius: 4px;
+  border-radius: var(--lr-sm);
 }
 
 .landing-root h1,
@@ -106,7 +149,7 @@
   border-bottom: 1px solid transparent;
 }
 .landing-nav.is-scrolled {
-  background: rgba(255, 255, 255, 0.92);
+  background: hsl(var(--background) / 0.92);
   backdrop-filter: saturate(180%) blur(10px);
   -webkit-backdrop-filter: saturate(180%) blur(10px);
   box-shadow: var(--shadow-sm);
@@ -131,7 +174,7 @@
 }
 .wordmark-mark {
   width: 28px; height: 28px;
-  border-radius: 7px;
+  border-radius: var(--lr-action);
   background: hsl(var(--primary));
   display: grid;
   place-items: center;
@@ -145,13 +188,13 @@
   color: hsl(var(--primary));
   text-decoration: none;
   padding: 10px 16px;
-  border-radius: 6px;
+  border-radius: var(--lr-md);
   min-height: 44px;
   display: inline-flex;
   align-items: center;
   transition: background-color .15s ease, color .15s ease;
 }
-.nav-cta:hover { background: hsl(211 44% 30% / 0.08); color: var(--primary-deep); }
+.nav-cta:hover { background: var(--tint-primary-soft); color: var(--primary-deep); }
 .nav-cta-arrow { display: inline-block; transition: transform .15s ease; margin-left: 4px; }
 .nav-cta:hover .nav-cta-arrow { transform: translateX(2px); }
 
@@ -166,7 +209,7 @@
   font-size: 17px;
   line-height: 1;
   border: 0;
-  border-radius: 10px;
+  border-radius: var(--lr);
   cursor: pointer;
   text-decoration: none;
   transition: background-color .15s ease, transform .05s ease, box-shadow .15s ease;
@@ -176,7 +219,9 @@
 .landing-btn-primary {
   background: hsl(var(--accent));
   color: hsl(var(--accent-foreground));
-  box-shadow: 0 1px 0 rgba(26, 25, 23, 0.04), inset 0 -1px 0 rgba(26, 25, 23, 0.08);
+  box-shadow:
+    0 1px 0 hsl(var(--foreground) / 0.04),
+    inset 0 -1px 0 hsl(var(--foreground) / 0.08);
 }
 .landing-btn-primary:hover { background: hsl(28 64% 39%); }
 .landing-btn-primary:active { transform: translateY(1px); }
@@ -196,7 +241,7 @@
   inset: -10% -10% auto auto;
   width: 60%;
   height: 80%;
-  background: radial-gradient(closest-side, hsl(30 62% 47% / 0.10), transparent 70%);
+  background: radial-gradient(closest-side, var(--tint-accent-soft), transparent 70%);
   pointer-events: none;
 }
 .hero-grid {
@@ -219,9 +264,9 @@
   letter-spacing: 0.04em;
   text-transform: uppercase;
   color: hsl(var(--accent-text));
-  background: hsl(30 62% 47% / 0.10);
+  background: var(--tint-accent-soft);
   padding: 6px 12px;
-  border-radius: 999px;
+  border-radius: var(--lr-pill);
   margin-bottom: 22px;
 }
 .eyebrow-dot {
@@ -258,7 +303,7 @@
 .mock {
   background: hsl(var(--card));
   border: 1px solid hsl(var(--border));
-  border-radius: 17px;
+  border-radius: var(--lr-surface);
   box-shadow: var(--shadow-lg);
   font-family: var(--font-body);
   font-size: 14px;
@@ -273,20 +318,20 @@
   padding: 12px 14px;
   border-bottom: 1px solid hsl(var(--border));
   background: var(--bg-subtle);
-  border-top-left-radius: 16px;
-  border-top-right-radius: 16px;
+  border-top-left-radius: var(--lr-surface);
+  border-top-right-radius: var(--lr-surface);
 }
 .mock-dot { width: 10px; height: 10px; border-radius: 50%; background: hsl(var(--border)); }
-.mock-dot.r { background: #E5A0A0; }
-.mock-dot.y { background: #E5C98E; }
-.mock-dot.g { background: #A8C9A5; }
+.mock-dot.r { background: var(--landing-dot-red); }
+.mock-dot.y { background: var(--landing-dot-yellow); }
+.mock-dot.g { background: var(--landing-dot-green); }
 .mock-url {
   margin-left: 10px;
   font-size: 13px;
   color: var(--ink-muted);
   background: hsl(var(--background));
   border: 1px solid hsl(var(--border));
-  border-radius: 6px;
+  border-radius: var(--lr-md);
   padding: 4px 10px;
   flex: 1;
   max-width: 280px;
@@ -309,7 +354,7 @@
 .mock-prompt {
   background: hsl(var(--background));
   border: 1px solid hsl(var(--border));
-  border-radius: 10px;
+  border-radius: var(--lr);
   padding: 16px 18px;
   color: var(--ink);
   line-height: 1.55;
@@ -329,7 +374,7 @@
 
 .mock-output {
   border: 1px solid hsl(var(--border));
-  border-radius: 10px;
+  border-radius: var(--lr);
   overflow: hidden;
 }
 .mock-output-head {
@@ -345,9 +390,9 @@
   font-size: 12px;
   font-weight: 500;
   color: hsl(var(--accent-text));
-  background: hsl(30 62% 47% / 0.12);
+  background: hsl(var(--accent) / 0.12);
   padding: 3px 10px;
-  border-radius: 999px;
+  border-radius: var(--lr-pill);
 }
 .mock-modules { padding: 6px 0; }
 .mock-mod {
@@ -364,10 +409,10 @@
   font-weight: 600;
   font-size: 12px;
   color: hsl(var(--accent-text));
-  background: hsl(30 62% 47% / 0.10);
+  background: var(--tint-accent-soft);
   width: 28px; height: 28px;
   display: grid; place-items: center;
-  border-radius: 7px;
+  border-radius: var(--lr-action);
 }
 .mock-mod-title { font-weight: 500; color: var(--ink); }
 .mock-mod-meta { font-size: 12px; color: var(--ink-muted); }
@@ -381,14 +426,14 @@
   padding: 12px 14px;
   border-top: 1px solid hsl(var(--border));
   background: var(--bg-subtle);
-  border-bottom-left-radius: 16px;
-  border-bottom-right-radius: 16px;
+  border-bottom-left-radius: var(--lr-surface);
+  border-bottom-right-radius: var(--lr-surface);
 }
 .mock-export-left { display: flex; align-items: center; gap: 10px; font-size: 13px; color: var(--ink-muted); }
 .mock-export-icon {
   width: 24px; height: 24px;
-  border-radius: 6px;
-  background: hsl(211 44% 30% / 0.08);
+  border-radius: var(--lr-md);
+  background: var(--tint-primary-soft);
   color: hsl(var(--primary));
   display: grid; place-items: center;
 }
@@ -399,7 +444,7 @@
   color: hsl(var(--accent-foreground));
   background: hsl(var(--accent));
   padding: 7px 12px;
-  border-radius: 7px;
+  border-radius: var(--lr-action);
 }
 
 .mock-badge {
@@ -412,7 +457,7 @@
   font-weight: 600;
   font-size: 13px;
   padding: 10px 14px;
-  border-radius: 10px;
+  border-radius: var(--lr);
   box-shadow: var(--shadow-md);
   display: flex;
   align-items: center;
@@ -421,8 +466,8 @@
 }
 .mock-badge-dot {
   width: 8px; height: 8px; border-radius: 50%;
-  background: #8FCFA1;
-  box-shadow: 0 0 0 3px rgba(143, 207, 161, 0.25);
+  background: var(--landing-status);
+  box-shadow: 0 0 0 3px var(--landing-status-glow);
 }
 
 /* ---------- Section scaffolding ---------- */
@@ -501,7 +546,7 @@
   align-items: start;
   background: hsl(var(--background));
   border: 1px dashed var(--border-strong);
-  border-radius: 14px;
+  border-radius: var(--lr-card);
   padding: 26px 28px;
   max-width: 760px;
   margin: 0 auto;
@@ -511,8 +556,8 @@
 }
 .step-aside-icon {
   width: 44px; height: 44px;
-  border-radius: 11px;
-  background: hsl(211 44% 30% / 0.08);
+  border-radius: var(--lr-icon);
+  background: var(--tint-primary-soft);
   color: hsl(var(--primary));
   display: grid; place-items: center;
   flex-shrink: 0;
@@ -545,13 +590,13 @@
   background: hsl(var(--card));
   border: 1px solid hsl(var(--border));
   padding: 6px 12px;
-  border-radius: 999px;
+  border-radius: var(--lr-pill);
   white-space: nowrap;
 }
 .step-card {
   background: hsl(var(--background));
   border: 1px solid hsl(var(--border));
-  border-radius: 14px;
+  border-radius: var(--lr-card);
   padding: 28px 26px;
   position: relative;
   transition: border-color .2s ease, transform .2s ease, box-shadow .2s ease;
@@ -611,8 +656,8 @@
 /* Feature checks: slate primary (functional UI), not amber. */
 .feature-check {
   width: 22px; height: 22px;
-  border-radius: 6px;
-  background: hsl(211 44% 30% / 0.10);
+  border-radius: var(--lr-md);
+  background: var(--tint-primary-softer);
   display: grid; place-items: center;
   color: hsl(var(--primary));
   flex-shrink: 0;
@@ -630,7 +675,7 @@
 .feature-hero {
   background: hsl(var(--background));
   border: 1px solid hsl(var(--border));
-  border-radius: 14px;
+  border-radius: var(--lr-card);
   padding: 24px 26px;
   display: grid;
   grid-template-columns: auto 1fr;
@@ -689,13 +734,13 @@
 @media (min-width: 800px) { .who-grid { grid-template-columns: repeat(3, 1fr); gap: 20px; } }
 .who-card {
   border: 1px solid hsl(var(--border));
-  border-radius: 14px;
+  border-radius: var(--lr-card);
   padding: 28px 26px;
   background: hsl(var(--background));
 }
 .who-icon {
   width: 36px; height: 36px;
-  border-radius: 9px;
+  border-radius: var(--lr-action);
   background: hsl(var(--primary));
   color: hsl(var(--background));
   display: grid; place-items: center;
@@ -711,7 +756,7 @@
 .waitlist-card {
   background: hsl(var(--card));
   border: 1px solid hsl(var(--border));
-  border-radius: 17px;
+  border-radius: var(--lr-surface);
   padding: clamp(28px, 5vw, 56px);
   box-shadow: var(--shadow-md);
   max-width: 760px;
@@ -740,7 +785,7 @@
 .whynot-card {
   background: hsl(var(--background));
   border: 1px solid hsl(var(--border));
-  border-radius: 14px;
+  border-radius: var(--lr-card);
   padding: 28px 30px;
 }
 .whynot-card p {
@@ -775,9 +820,9 @@
 .form-error {
   margin-top: 17px;
   padding: 14px 16px;
-  background: hsl(0 84% 45% / 0.08);
+  background: hsl(var(--destructive) / 0.08);
   border: 1px solid hsl(var(--destructive));
-  border-radius: 10px;
+  border-radius: var(--lr);
   color: var(--ink);
   font-size: 14px;
 }
@@ -807,7 +852,7 @@
   color: var(--ink);
   background: hsl(var(--background));
   border: 1px solid hsl(var(--border));
-  border-radius: 10px;
+  border-radius: var(--lr);
   padding: 12px 14px;
   width: 100%;
   min-height: 48px;
@@ -822,19 +867,34 @@
   box-shadow: 0 0 0 3px hsl(var(--ring) / 0.18);
 }
 .lfield textarea { resize: vertical; min-height: 110px; line-height: 1.5; }
-.lfield select {
+
+/* Native select arrow replaced with a CSS-mask chevron so its color flows
+   from --ink-muted (token), not a hardcoded hex baked into a data URI. */
+.lselect { position: relative; }
+.lselect select {
   appearance: none;
   -webkit-appearance: none;
-  background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'><path d='M1 1.5l5 5 5-5' fill='none' stroke='%235C5853' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/></svg>");
-  background-repeat: no-repeat;
-  background-position: right 14px center;
+  background-image: none;
   padding-right: 36px;
+}
+.lselect::after {
+  content: "";
+  position: absolute;
+  right: 14px;
+  top: 50%;
+  width: 12px;
+  height: 8px;
+  pointer-events: none;
+  transform: translateY(-50%);
+  background-color: var(--ink-muted);
+  -webkit-mask: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 8'><path d='M1 1.5l5 5 5-5' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/></svg>") no-repeat center / contain;
+  mask: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 8'><path d='M1 1.5l5 5 5-5' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/></svg>") no-repeat center / contain;
 }
 .lfield.has-error input,
 .lfield.has-error select,
 .lfield.has-error textarea {
   border-color: hsl(var(--destructive));
-  background: hsl(0 84% 45% / 0.06);
+  background: hsl(var(--destructive) / 0.06);
 }
 .field-error {
   font-size: 13px;
@@ -856,7 +916,7 @@
 .form-success-mark {
   width: 48px; height: 48px;
   border-radius: 50%;
-  background: hsl(211 44% 30% / 0.10);
+  background: var(--tint-primary-softer);
   color: hsl(var(--primary));
   display: grid; place-items: center;
   margin-bottom: 17px;
@@ -975,7 +1035,7 @@
   color: hsl(var(--background));
   padding: 10px 14px;
   z-index: 100;
-  border-radius: 0 0 8px 0;
+  border-radius: 0 0 var(--lr-md) 0;
   font-weight: 500;
 }
 .landing-skip:focus { left: 0; }

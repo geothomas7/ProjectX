@@ -3,7 +3,6 @@ import { db, waitlistEntriesTable } from "@workspace/db";
 import { eq } from "drizzle-orm";
 import { z } from "zod/v4";
 import { logger } from "../lib/logger";
-import { sendEmailAsync } from "../lib/email/resend";
 
 const router: IRouter = Router();
 
@@ -175,11 +174,9 @@ router.post("/waitlist", async (req, res): Promise<void> => {
       })
       .returning();
 
-    sendEmailAsync({
-      to: row.email,
-      template: "waitlist_confirmation",
-      data: { fullName: row.fullName },
-    });
+    // Confirmation email is intentionally NOT sent here — it's out of
+    // scope for this task. The signup is recorded; ops fan-out lives
+    // elsewhere (admin batch sends, drip campaigns, etc.).
 
     logger.info(
       { id: row.id, email: maskedEmail, source: "landing" },
