@@ -352,17 +352,22 @@ router.get("/scorm/admin/leads/stats", async (req: Request, res: Response) => {
     res.status(401).end();
     return;
   }
-  const [row] = await db.execute(sql`
+  const result = await db.execute<{
+    day: string | number;
+    week: string | number;
+    all_time: string | number;
+  }>(sql`
     SELECT
       COUNT(*) FILTER (WHERE created_at >= now() - interval '1 day')  AS day,
       COUNT(*) FILTER (WHERE created_at >= now() - interval '7 days') AS week,
       COUNT(*) AS all_time
     FROM scorm_converter_leads
   `);
+  const row = result.rows?.[0] ?? result[0];
   res.json({
-    day: Number((row as any).day ?? 0),
-    week: Number((row as any).week ?? 0),
-    allTime: Number((row as any).all_time ?? 0),
+    day: Number(row?.day ?? 0),
+    week: Number(row?.week ?? 0),
+    allTime: Number(row?.all_time ?? 0),
   });
 });
 
