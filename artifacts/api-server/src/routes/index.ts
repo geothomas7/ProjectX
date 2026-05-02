@@ -11,6 +11,7 @@ import eventsRouter from "./events";
 import uploadsRouter from "./uploads";
 import imagesRouter from "./images";
 import scormConverterRouter from "./scormConverter";
+import waitlistRouter from "./waitlist";
 
 const router: IRouter = Router();
 
@@ -26,5 +27,6 @@ router.use(eventsRouter);
 router.use(uploadsRouter);
 router.use(imagesRouter);
 router.use(scormConverterRouter);
+router.use(waitlistRouter);
 
 export default router;

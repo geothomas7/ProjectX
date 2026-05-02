@@ -13,6 +13,12 @@ import { WebhookHandlers } from "./lib/webhookHandlers";
 
 const app: Express = express();
 
+// We sit behind Replit's mTLS proxy in dev and (typically) a load balancer
+// in prod. Trust the first proxy hop so `req.ip` reflects the actual client
+// IP from X-Forwarded-For — required for any per-IP behavior (rate limits,
+// abuse logs) to work correctly instead of throttling the whole edge.
+app.set("trust proxy", 1);
+
 app.use(
   pinoHttp({
     logger,
