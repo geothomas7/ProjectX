@@ -1031,3 +1031,100 @@ export const MoveBlockBody = zod
 export const MoveBlockResponse = zod.object({
   ok: zod.boolean(),
 });
+
+/**
+ * Public endpoint. Creates a job row, allocates a presigned upload URL,
+and returns the URL the client must PUT the source file to.
+
+ * @summary Create a SCORM conversion job and request an upload URL
+ */
+export const createScormJobBodyFilenameMax = 255;
+
+export const CreateScormJobBody = zod.object({
+  filename: zod.string().min(1).max(createScormJobBodyFilenameMax),
+  contentType: zod.string(),
+  sizeBytes: zod.number().min(1),
+});
+
+export const CreateScormJobResponse = zod.object({
+  jobId: zod.string(),
+  uploadURL: zod
+    .string()
+    .describe("Presigned PUT URL the client uploads the source file to."),
+  sourceObjectId: zod.string(),
+  expiresAt: zod.string(),
+});
+
+/**
+ * @summary Begin conversion after the source file has been uploaded
+ */
+export const ProcessScormJobParams = zod.object({
+  jobId: zod.coerce.string(),
+});
+
+export const ProcessScormJobResponse = zod.object({
+  id: zod.string(),
+  status: zod.enum([
+    "awaiting_upload",
+    "uploaded",
+    "processing",
+    "ready",
+    "failed",
+    "expired",
+  ]),
+  originalFilename: zod.string(),
+  pageCount: zod.number().nullish(),
+  thumbnailURLs: zod.array(zod.string()),
+  courseTitle: zod.string().nullish(),
+  errorMessage: zod.string().nullish(),
+  createdAt: zod.string(),
+  expiresAt: zod.string(),
+});
+
+/**
+ * @summary Poll status for a SCORM conversion job
+ */
+export const GetScormJobParams = zod.object({
+  jobId: zod.coerce.string(),
+});
+
+export const GetScormJobResponse = zod.object({
+  id: zod.string(),
+  status: zod.enum([
+    "awaiting_upload",
+    "uploaded",
+    "processing",
+    "ready",
+    "failed",
+    "expired",
+  ]),
+  originalFilename: zod.string(),
+  pageCount: zod.number().nullish(),
+  thumbnailURLs: zod.array(zod.string()),
+  courseTitle: zod.string().nullish(),
+  errorMessage: zod.string().nullish(),
+  createdAt: zod.string(),
+  expiresAt: zod.string(),
+});
+
+/**
+ * @summary Persist lead email and return a signed download URL for the SCORM zip
+ */
+export const RequestScormDownloadParams = zod.object({
+  jobId: zod.coerce.string(),
+});
+
+export const requestScormDownloadBodyCourseTitleMax = 200;
+
+export const RequestScormDownloadBody = zod.object({
+  email: zod.string().email(),
+  courseTitle: zod.string().min(1).max(requestScormDownloadBodyCourseTitleMax),
+  scormVersion: zod.enum(["1.2", "2004"]),
+});
+
+export const RequestScormDownloadResponse = zod.object({
+  downloadURL: zod.string(),
+  filename: zod.string(),
+  scormVersion: zod.enum(["1.2", "2004"]),
+  expiresAt: zod.string(),
+});

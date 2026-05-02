@@ -20,6 +20,8 @@ tags:
     description: Page management
   - name: blocks
     description: Block management
+  - name: scorm-converter
+    description: Free SCORM converter (PDF/PPTX/DOCX → SCORM zip)
 paths:
   /healthz:
     get:
@@ -839,8 +841,183 @@ paths:
                     type: boolean
                 required: [ok]
 
+  /scorm/jobs:
+    post:
+      operationId: createScormJob
+      tags: [scorm-converter]
+      summary: Create a SCORM conversion job and request an upload URL
+      description: |
+        Public endpoint. Creates a job row, allocates a presigned upload URL,
+        and returns the URL the client must PUT the source file to.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateScormJobRequest"
+      responses:
+        "200":
+          description: Job created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CreateScormJobResponse"
+
+  /scorm/jobs/{jobId}/process:
+    post:
+      operationId: processScormJob
+      tags: [scorm-converter]
+      summary: Begin conversion after the source file has been uploaded
+      parameters:
+        - name: jobId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Processing accepted
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ScormJob"
+
+  /scorm/jobs/{jobId}:
+    get:
+      operationId: getScormJob
+      tags: [scorm-converter]
+      summary: Poll status for a SCORM conversion job
+      parameters:
+        - name: jobId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Job status
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ScormJob"
+        "404":
+          description: Not found
+
+  /scorm/jobs/{jobId}/download:
+    post:
+      operationId: requestScormDownload
+      tags: [scorm-converter]
+      summary: Persist lead email and return a signed download URL for the SCORM zip
+      parameters:
+        - name: jobId
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RequestScormDownloadRequest"
+      responses:
+        "200":
+          description: Download URL issued
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RequestScormDownloadResponse"
+        "404":
+          description: Not found
+        "409":
+          description: Job not ready
+
 components:
   schemas:
+    CreateScormJobRequest:
+      type: object
+      properties:
+        filename:
+          type: string
+          minLength: 1
+          maxLength: 255
+        contentType:
+          type: string
+        sizeBytes:
+          type: integer
+          minimum: 1
+      required: [filename, contentType, sizeBytes]
+
+    CreateScormJobResponse:
+      type: object
+      properties:
+        jobId:
+          type: string
+        uploadURL:
+          type: string
+          description: Presigned PUT URL the client uploads the source file to.
+        sourceObjectId:
+          type: string
+        expiresAt:
+          type: string
+      required: [jobId, uploadURL, sourceObjectId, expiresAt]
+
+    ScormJob:
+      type: object
+      properties:
+        id:
+          type: string
+        status:
+          type: string
+          enum: [awaiting_upload, uploaded, processing, ready, failed, expired]
+        originalFilename:
+          type: string
+        pageCount:
+          type: ["integer", "null"]
+        thumbnailURLs:
+          type: array
+          items:
+            type: string
+        courseTitle:
+          type: ["string", "null"]
+        errorMessage:
+          type: ["string", "null"]
+        createdAt:
+          type: string
+        expiresAt:
+          type: string
+      required:
+        [id, status, originalFilename, thumbnailURLs, createdAt, expiresAt]
+
+    RequestScormDownloadRequest:
+      type: object
+      properties:
+        email:
+          type: string
+          format: email
+        courseTitle:
+          type: string
+          minLength: 1
+          maxLength: 200
+        scormVersion:
+          type: string
+          enum: ["1.2", "2004"]
+      required: [email, courseTitle, scormVersion]
+
+    RequestScormDownloadResponse:
+      type: object
+      properties:
+        downloadURL:
+          type: string
+        filename:
+          type: string
+        scormVersion:
+          type: string
+          enum: ["1.2", "2004"]
+        expiresAt:
+          type: string
+      required: [downloadURL, filename, scormVersion, expiresAt]
+
     HealthStatus:
       type: object
       properties:

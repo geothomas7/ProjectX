@@ -5,6 +5,85 @@
  * AI-powered course authoring tool API
  * OpenAPI spec version: 0.1.0
  */
+export interface CreateScormJobRequest {
+  /**
+   * @minLength 1
+   * @maxLength 255
+   */
+  filename: string;
+  contentType: string;
+  /** @minimum 1 */
+  sizeBytes: number;
+}
+
+export interface CreateScormJobResponse {
+  jobId: string;
+  /** Presigned PUT URL the client uploads the source file to. */
+  uploadURL: string;
+  sourceObjectId: string;
+  expiresAt: string;
+}
+
+export type ScormJobStatus =
+  (typeof ScormJobStatus)[keyof typeof ScormJobStatus];
+
+export const ScormJobStatus = {
+  awaiting_upload: "awaiting_upload",
+  uploaded: "uploaded",
+  processing: "processing",
+  ready: "ready",
+  failed: "failed",
+  expired: "expired",
+} as const;
+
+export interface ScormJob {
+  id: string;
+  status: ScormJobStatus;
+  originalFilename: string;
+  /** @nullable */
+  pageCount?: number | null;
+  thumbnailURLs: string[];
+  /** @nullable */
+  courseTitle?: string | null;
+  /** @nullable */
+  errorMessage?: string | null;
+  createdAt: string;
+  expiresAt: string;
+}
+
+export type RequestScormDownloadRequestScormVersion =
+  (typeof RequestScormDownloadRequestScormVersion)[keyof typeof RequestScormDownloadRequestScormVersion];
+
+export const RequestScormDownloadRequestScormVersion = {
+  "12": "1.2",
+  NUMBER_2004: "2004",
+} as const;
+
+export interface RequestScormDownloadRequest {
+  email: string;
+  /**
+   * @minLength 1
+   * @maxLength 200
+   */
+  courseTitle: string;
+  scormVersion: RequestScormDownloadRequestScormVersion;
+}
+
+export type RequestScormDownloadResponseScormVersion =
+  (typeof RequestScormDownloadResponseScormVersion)[keyof typeof RequestScormDownloadResponseScormVersion];
+
+export const RequestScormDownloadResponseScormVersion = {
+  "12": "1.2",
+  NUMBER_2004: "2004",
+} as const;
+
+export interface RequestScormDownloadResponse {
+  downloadURL: string;
+  filename: string;
+  scormVersion: RequestScormDownloadResponseScormVersion;
+  expiresAt: string;
+}
+
 export interface HealthStatus {
   status: string;
 }

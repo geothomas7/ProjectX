@@ -32,6 +32,8 @@ import type {
   CreateCourseMessageRequest,
   CreateModuleRequest,
   CreatePageRequest,
+  CreateScormJobRequest,
+  CreateScormJobResponse,
   GenerateCourseRequest,
   GenerationStatus,
   GetCourseAnalyticsParams,
@@ -46,11 +48,14 @@ import type {
   QualityReport,
   RefinePlanRequest,
   RefinePlanResult,
+  RequestScormDownloadRequest,
+  RequestScormDownloadResponse,
   RestoreCourseVersion200,
   ResumeGeneration200,
   ResumeGenerationRequest,
   RewriteBlockRequest,
   RewriteBlockResult,
+  ScormJob,
   TrackEventRequest,
   UpdateBlockRequest,
   UpdateCourseRequest,
@@ -3237,4 +3242,355 @@ export const useMoveBlock = <
   TContext
 > => {
   return useMutation(getMoveBlockMutationOptions(options));
+};
+
+/**
+ * Public endpoint. Creates a job row, allocates a presigned upload URL,
+and returns the URL the client must PUT the source file to.
+
+ * @summary Create a SCORM conversion job and request an upload URL
+ */
+export const getCreateScormJobUrl = () => {
+  return `/api/scorm/jobs`;
+};
+
+export const createScormJob = async (
+  createScormJobRequest: CreateScormJobRequest,
+  options?: RequestInit,
+): Promise<CreateScormJobResponse> => {
+  return customFetch<CreateScormJobResponse>(getCreateScormJobUrl(), {
+    ...options,
+    method: "POST",
+    headers: { "Content-Type": "application/json", ...options?.headers },
+    body: JSON.stringify(createScormJobRequest),
+  });
+};
+
+export const getCreateScormJobMutationOptions = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof createScormJob>>,
+    TError,
+    { data: BodyType<CreateScormJobRequest> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof createScormJob>>,
+  TError,
+  { data: BodyType<CreateScormJobRequest> },
+  TContext
+> => {
+  const mutationKey = ["createScormJob"];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof createScormJob>>,
+    { data: BodyType<CreateScormJobRequest> }
+  > = (props) => {
+    const { data } = props ?? {};
+
+    return createScormJob(data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type CreateScormJobMutationResult = NonNullable<
+  Awaited<ReturnType<typeof createScormJob>>
+>;
+export type CreateScormJobMutationBody = BodyType<CreateScormJobRequest>;
+export type CreateScormJobMutationError = ErrorType<unknown>;
+
+/**
+ * @summary Create a SCORM conversion job and request an upload URL
+ */
+export const useCreateScormJob = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof createScormJob>>,
+    TError,
+    { data: BodyType<CreateScormJobRequest> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationResult<
+  Awaited<ReturnType<typeof createScormJob>>,
+  TError,
+  { data: BodyType<CreateScormJobRequest> },
+  TContext
+> => {
+  return useMutation(getCreateScormJobMutationOptions(options));
+};
+
+/**
+ * @summary Begin conversion after the source file has been uploaded
+ */
+export const getProcessScormJobUrl = (jobId: string) => {
+  return `/api/scorm/jobs/${jobId}/process`;
+};
+
+export const processScormJob = async (
+  jobId: string,
+  options?: RequestInit,
+): Promise<ScormJob> => {
+  return customFetch<ScormJob>(getProcessScormJobUrl(jobId), {
+    ...options,
+    method: "POST",
+  });
+};
+
+export const getProcessScormJobMutationOptions = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof processScormJob>>,
+    TError,
+    { jobId: string },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof processScormJob>>,
+  TError,
+  { jobId: string },
+  TContext
+> => {
+  const mutationKey = ["processScormJob"];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof processScormJob>>,
+    { jobId: string }
+  > = (props) => {
+    const { jobId } = props ?? {};
+
+    return processScormJob(jobId, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type ProcessScormJobMutationResult = NonNullable<
+  Awaited<ReturnType<typeof processScormJob>>
+>;
+
+export type ProcessScormJobMutationError = ErrorType<unknown>;
+
+/**
+ * @summary Begin conversion after the source file has been uploaded
+ */
+export const useProcessScormJob = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof processScormJob>>,
+    TError,
+    { jobId: string },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationResult<
+  Awaited<ReturnType<typeof processScormJob>>,
+  TError,
+  { jobId: string },
+  TContext
+> => {
+  return useMutation(getProcessScormJobMutationOptions(options));
+};
+
+/**
+ * @summary Poll status for a SCORM conversion job
+ */
+export const getGetScormJobUrl = (jobId: string) => {
+  return `/api/scorm/jobs/${jobId}`;
+};
+
+export const getScormJob = async (
+  jobId: string,
+  options?: RequestInit,
+): Promise<ScormJob> => {
+  return customFetch<ScormJob>(getGetScormJobUrl(jobId), {
+    ...options,
+    method: "GET",
+  });
+};
+
+export const getGetScormJobQueryKey = (jobId: string) => {
+  return [`/api/scorm/jobs/${jobId}`] as const;
+};
+
+export const getGetScormJobQueryOptions = <
+  TData = Awaited<ReturnType<typeof getScormJob>>,
+  TError = ErrorType<void>,
+>(
+  jobId: string,
+  options?: {
+    query?: UseQueryOptions<
+      Awaited<ReturnType<typeof getScormJob>>,
+      TError,
+      TData
+    >;
+    request?: SecondParameter<typeof customFetch>;
+  },
+) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey = queryOptions?.queryKey ?? getGetScormJobQueryKey(jobId);
+
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof getScormJob>>> = ({
+    signal,
+  }) => getScormJob(jobId, { signal, ...requestOptions });
+
+  return {
+    queryKey,
+    queryFn,
+    enabled: !!jobId,
+    ...queryOptions,
+  } as UseQueryOptions<
+    Awaited<ReturnType<typeof getScormJob>>,
+    TError,
+    TData
+  > & { queryKey: QueryKey };
+};
+
+export type GetScormJobQueryResult = NonNullable<
+  Awaited<ReturnType<typeof getScormJob>>
+>;
+export type GetScormJobQueryError = ErrorType<void>;
+
+/**
+ * @summary Poll status for a SCORM conversion job
+ */
+
+export function useGetScormJob<
+  TData = Awaited<ReturnType<typeof getScormJob>>,
+  TError = ErrorType<void>,
+>(
+  jobId: string,
+  options?: {
+    query?: UseQueryOptions<
+      Awaited<ReturnType<typeof getScormJob>>,
+      TError,
+      TData
+    >;
+    request?: SecondParameter<typeof customFetch>;
+  },
+): UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+  const queryOptions = getGetScormJobQueryOptions(jobId, options);
+
+  const query = useQuery(queryOptions) as UseQueryResult<TData, TError> & {
+    queryKey: QueryKey;
+  };
+
+  return { ...query, queryKey: queryOptions.queryKey };
+}
+
+/**
+ * @summary Persist lead email and return a signed download URL for the SCORM zip
+ */
+export const getRequestScormDownloadUrl = (jobId: string) => {
+  return `/api/scorm/jobs/${jobId}/download`;
+};
+
+export const requestScormDownload = async (
+  jobId: string,
+  requestScormDownloadRequest: RequestScormDownloadRequest,
+  options?: RequestInit,
+): Promise<RequestScormDownloadResponse> => {
+  return customFetch<RequestScormDownloadResponse>(
+    getRequestScormDownloadUrl(jobId),
+    {
+      ...options,
+      method: "POST",
+      headers: { "Content-Type": "application/json", ...options?.headers },
+      body: JSON.stringify(requestScormDownloadRequest),
+    },
+  );
+};
+
+export const getRequestScormDownloadMutationOptions = <
+  TError = ErrorType<void>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof requestScormDownload>>,
+    TError,
+    { jobId: string; data: BodyType<RequestScormDownloadRequest> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof requestScormDownload>>,
+  TError,
+  { jobId: string; data: BodyType<RequestScormDownloadRequest> },
+  TContext
+> => {
+  const mutationKey = ["requestScormDownload"];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof requestScormDownload>>,
+    { jobId: string; data: BodyType<RequestScormDownloadRequest> }
+  > = (props) => {
+    const { jobId, data } = props ?? {};
+
+    return requestScormDownload(jobId, data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type RequestScormDownloadMutationResult = NonNullable<
+  Awaited<ReturnType<typeof requestScormDownload>>
+>;
+export type RequestScormDownloadMutationBody =
+  BodyType<RequestScormDownloadRequest>;
+export type RequestScormDownloadMutationError = ErrorType<void>;
+
+/**
+ * @summary Persist lead email and return a signed download URL for the SCORM zip
+ */
+export const useRequestScormDownload = <
+  TError = ErrorType<void>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof requestScormDownload>>,
+    TError,
+    { jobId: string; data: BodyType<RequestScormDownloadRequest> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationResult<
+  Awaited<ReturnType<typeof requestScormDownload>>,
+  TError,
+  { jobId: string; data: BodyType<RequestScormDownloadRequest> },
+  TContext
+> => {
+  return useMutation(getRequestScormDownloadMutationOptions(options));
 };

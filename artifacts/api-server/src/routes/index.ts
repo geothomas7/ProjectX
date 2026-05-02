@@ -10,6 +10,7 @@ import adminRouter from "./admin";
 import eventsRouter from "./events";
 import uploadsRouter from "./uploads";
 import imagesRouter from "./images";
+import scormConverterRouter from "./scormConverter";
 
 const router: IRouter = Router();
 
@@ -24,5 +25,6 @@ router.use(adminRouter);
 router.use(eventsRouter);
 router.use(uploadsRouter);
 router.use(imagesRouter);
+router.use(scormConverterRouter);
 
 export default router;

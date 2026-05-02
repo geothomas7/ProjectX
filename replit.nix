@@ -1,5 +1,8 @@
 {pkgs}: {
   deps = [
+    pkgs.caladea
+    pkgs.carlito
+    pkgs.libreoffice
     pkgs.libgbm
     pkgs.libxkbcommon
     pkgs.dbus

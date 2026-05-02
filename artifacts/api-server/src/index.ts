@@ -3,6 +3,7 @@ import { logger } from "./lib/logger";
 import { getStripeSync } from "./lib/stripeClient";
 import { runMigrations } from "stripe-replit-sync";
 import { seedRoutingExamples } from "./lib/seedRoutingExamples";
+import { startScormCleanupScheduler } from "./lib/scormConverter/cleanup";
 
 const rawPort = process.env["PORT"];
 
@@ -60,6 +61,7 @@ async function initStripe(): Promise<void> {
 
 await initStripe();
 void seedRoutingExamples();
+startScormCleanupScheduler();
 
 app.listen(port, (err) => {
   if (err) {

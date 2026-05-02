@@ -1,0 +1,465 @@
+import { Router, type IRouter, type Request, type Response } from "express";
+import { and, eq, inArray, sql } from "drizzle-orm";
+import crypto from "node:crypto";
+import {
+  db,
+  scormJobsTable,
+  scormConverterLeadsTable,
+  type ScormJob,
+} from "@workspace/db";
+import { ObjectStorageService } from "../lib/objectStorage";
+import { logger } from "../lib/logger";
+import {
+  isSupportedContentType,
+  isOfficeContentType,
+  officeToPdf,
+  renderPdfToPngs,
+  extensionFor,
+} from "../lib/scormConverter/render";
+import {
+  buildScormZip,
+  type PackageSlide,
+  type ScormVersion,
+} from "../lib/scormConverter/packager";
+import {
+  CreateScormJobBody,
+  RequestScormDownloadBody,
+} from "@workspace/api-zod";
+import { z } from "zod";
+
+const router: IRouter = Router();
+const storage = new ObjectStorageService();
+
+const MAX_BYTES = 50 * 1024 * 1024; // 50 MB
+const TTL_MS = 24 * 60 * 60 * 1000;
+
+function publicJob(job: ScormJob): {
+  id: string;
+  status: ScormJob["status"];
+  originalFilename: string;
+  pageCount: number | null;
+  thumbnailURLs: string[];
+  courseTitle: string | null;
+  errorMessage: string | null;
+  createdAt: string;
+  expiresAt: string;
+} {
+  return {
+    id: job.id,
+    status: job.status,
+    originalFilename: job.originalFilename,
+    pageCount: job.pageCount,
+    thumbnailURLs: (job.thumbnailObjectIds ?? []).map(
+      (id) => `/api/scorm/objects/${encodeURIComponent(id)}`,
+    ),
+    courseTitle: job.courseTitle,
+    errorMessage: job.errorMessage,
+    createdAt: job.createdAt.toISOString(),
+    expiresAt: job.expiresAt.toISOString(),
+  };
+}
+
+router.post("/scorm/jobs", async (req: Request, res: Response) => {
+  const parsed = CreateScormJobBody.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: "Invalid body" });
+    return;
+  }
+  const { filename, contentType, sizeBytes } = parsed.data;
+  if (!isSupportedContentType(contentType)) {
+    res
+      .status(400)
+      .json({ error: "Unsupported file type. Use PDF, PPTX, or DOCX." });
+    return;
+  }
+  if (sizeBytes > MAX_BYTES) {
+    res
+      .status(400)
+      .json({ error: `File exceeds ${MAX_BYTES / (1024 * 1024)}MB limit.` });
+    return;
+  }
+
+  let uploadURL: string;
+  let sourceObjectId: string;
+  try {
+    uploadURL = await storage.getObjectEntityUploadURL();
+    const u = new URL(uploadURL);
+    const m = u.pathname.match(/\/uploads\/([^/]+)$/);
+    if (!m) throw new Error("Could not derive object id from upload URL");
+    sourceObjectId = `uploads/${m[1]}`;
+  } catch (err) {
+    req.log?.error?.({ err }, "scorm upload URL failed");
+    res.status(500).json({ error: "Could not allocate upload URL" });
+    return;
+  }
+
+  const expiresAt = new Date(Date.now() + TTL_MS);
+  const [row] = await db
+    .insert(scormJobsTable)
+    .values({
+      status: "awaiting_upload",
+      originalFilename: filename,
+      contentType,
+      sizeBytes,
+      sourceObjectId,
+      expiresAt,
+    })
+    .returning();
+
+  res.json({
+    jobId: row.id,
+    uploadURL,
+    sourceObjectId,
+    expiresAt: expiresAt.toISOString(),
+  });
+});
+
+const JobIdParam = z.object({ jobId: z.string().min(1) });
+
+router.get("/scorm/jobs/:jobId", async (req: Request, res: Response) => {
+  const parsed = JobIdParam.safeParse(req.params);
+  if (!parsed.success) {
+    res.status(400).json({ error: "Invalid jobId" });
+    return;
+  }
+  const [job] = await db
+    .select()
+    .from(scormJobsTable)
+    .where(eq(scormJobsTable.id, parsed.data.jobId));
+  if (!job) {
+    res.status(404).json({ error: "Not found" });
+    return;
+  }
+  res.json(publicJob(job));
+});
+
+router.post(
+  "/scorm/jobs/:jobId/process",
+  async (req: Request, res: Response) => {
+    const parsed = JobIdParam.safeParse(req.params);
+    if (!parsed.success) {
+      res.status(400).json({ error: "Invalid jobId" });
+      return;
+    }
+    const [job] = await db
+      .select()
+      .from(scormJobsTable)
+      .where(eq(scormJobsTable.id, parsed.data.jobId));
+    if (!job) {
+      res.status(404).json({ error: "Not found" });
+      return;
+    }
+    if (job.status === "ready") {
+      res.json(publicJob(job));
+      return;
+    }
+    if (job.status === "processing") {
+      res.json(publicJob(job));
+      return;
+    }
+    if (job.status === "expired") {
+      res.status(409).json({ error: "Job expired" });
+      return;
+    }
+    // Conditional transition: only kick off conversion if we win the race.
+    const claimed = await db
+      .update(scormJobsTable)
+      .set({ status: "processing", errorMessage: null })
+      .where(
+        and(
+          eq(scormJobsTable.id, job.id),
+          inArray(scormJobsTable.status, ["awaiting_upload", "uploaded", "failed"]),
+        ),
+      )
+      .returning({ id: scormJobsTable.id });
+    if (claimed.length > 0) {
+      void runConversion(job.id).catch((err) => {
+        logger.error({ err, jobId: job.id }, "scorm conversion crashed");
+      });
+    }
+    const [updated] = await db
+      .select()
+      .from(scormJobsTable)
+      .where(eq(scormJobsTable.id, job.id));
+    res.json(publicJob(updated));
+  },
+);
+
+router.post(
+  "/scorm/jobs/:jobId/download",
+  async (req: Request, res: Response) => {
+    const idParsed = JobIdParam.safeParse(req.params);
+    if (!idParsed.success) {
+      res.status(400).json({ error: "Invalid jobId" });
+      return;
+    }
+    const bodyParsed = RequestScormDownloadBody.safeParse(req.body);
+    if (!bodyParsed.success) {
+      res.status(400).json({ error: "Invalid body" });
+      return;
+    }
+    const { email, courseTitle, scormVersion } = bodyParsed.data;
+    const [job] = await db
+      .select()
+      .from(scormJobsTable)
+      .where(eq(scormJobsTable.id, idParsed.data.jobId));
+    if (!job) {
+      res.status(404).json({ error: "Not found" });
+      return;
+    }
+    if (job.status !== "ready") {
+      res.status(409).json({ error: `Job is ${job.status}` });
+      return;
+    }
+
+    await db.insert(scormConverterLeadsTable).values({
+      email,
+      jobId: job.id,
+      originalFilename: job.originalFilename,
+      courseTitle,
+      source: "scorm-converter",
+    });
+
+    const filename = `${slugify(courseTitle)}-scorm-${scormVersion}.zip`;
+    const token = signDownloadToken({
+      jobId: job.id,
+      v: scormVersion,
+      t: courseTitle,
+      exp: job.expiresAt.getTime(),
+    });
+    const downloadURL = `/api/scorm/jobs/${encodeURIComponent(
+      job.id,
+    )}/zip?v=${encodeURIComponent(scormVersion)}&t=${encodeURIComponent(
+      courseTitle,
+    )}&k=${encodeURIComponent(token)}`;
+    res.json({
+      downloadURL,
+      filename,
+      scormVersion,
+      expiresAt: job.expiresAt.toISOString(),
+    });
+  },
+);
+
+// Streams the actual zip on demand. Built fresh per request so the user can
+// pick course title and SCORM version without re-converting.
+router.get("/scorm/jobs/:jobId/zip", async (req: Request, res: Response) => {
+  const idParsed = JobIdParam.safeParse(req.params);
+  if (!idParsed.success) {
+    res.status(400).end();
+    return;
+  }
+  const vRaw = Array.isArray(req.query.v) ? req.query.v[0] : req.query.v;
+  const v = vRaw === "2004" ? "2004" : "1.2";
+  const tRaw = Array.isArray(req.query.t) ? req.query.t[0] : req.query.t;
+  const courseTitle = String(tRaw ?? "Course").slice(0, 200);
+  const kRaw = Array.isArray(req.query.k) ? req.query.k[0] : req.query.k;
+  const [job] = await db
+    .select()
+    .from(scormJobsTable)
+    .where(eq(scormJobsTable.id, idParsed.data.jobId));
+  if (!job || job.status !== "ready") {
+    res.status(404).end();
+    return;
+  }
+  // Email-gate: a valid HMAC token issued by /download is required.
+  const expected = signDownloadToken({
+    jobId: job.id,
+    v,
+    t: courseTitle,
+    exp: job.expiresAt.getTime(),
+  });
+  if (
+    typeof kRaw !== "string" ||
+    !timingSafeEqStr(kRaw, expected) ||
+    Date.now() > job.expiresAt.getTime()
+  ) {
+    res.status(403).end();
+    return;
+  }
+
+  const slides: PackageSlide[] = [];
+  for (let i = 0; i < (job.thumbnailObjectIds?.length ?? 0); i++) {
+    const id = job.thumbnailObjectIds[i];
+    try {
+      const file = await storage.getObjectEntityFile(`/objects/${id}`);
+      const [buf] = await file.download();
+      slides.push({
+        index: i,
+        filename: `page-${String(i + 1).padStart(4, "0")}.png`,
+        png: buf,
+        width: 0,
+        height: 0,
+      });
+    } catch (err) {
+      logger.warn({ err, id }, "scorm zip: missing slide object");
+    }
+  }
+  if (!slides.length) {
+    res.status(500).end();
+    return;
+  }
+
+  res.setHeader("Content-Type", "application/zip");
+  res.setHeader(
+    "Content-Disposition",
+    `attachment; filename="${slugify(courseTitle)}-scorm-${v}.zip"`,
+  );
+  const zip = buildScormZip({
+    courseTitle,
+    scormVersion: v as ScormVersion,
+    slides,
+  });
+  zip.pipe(res);
+});
+
+// Public, unauthenticated thumbnail proxy — slides need to be visible in the
+// /converter UI before the user has gated their email. Restricted to object
+// ids that appear in some non-expired job's thumbnail list, so it cannot be
+// used as an arbitrary read proxy for the bucket.
+router.get(
+  "/scorm/objects/:objectId",
+  async (req: Request, res: Response) => {
+    const id = decodeURIComponent(req.params.objectId);
+    if (!/^[A-Za-z0-9/_.-]+$/.test(id) || id.includes("..")) {
+      res.status(400).end();
+      return;
+    }
+    const owner = await db
+      .select({ id: scormJobsTable.id })
+      .from(scormJobsTable)
+      .where(
+        and(
+          sql`${scormJobsTable.thumbnailObjectIds} @> ${JSON.stringify([id])}::jsonb`,
+          sql`${scormJobsTable.status} <> 'expired'`,
+        ),
+      )
+      .limit(1);
+    if (owner.length === 0) {
+      res.status(404).end();
+      return;
+    }
+    try {
+      const file = await storage.getObjectEntityFile(`/objects/${id}`);
+      const response = await storage.downloadObject(file, 60 * 60);
+      res.status(response.status);
+      response.headers.forEach((v, k) => res.setHeader(k, v));
+      const reader = response.body?.getReader();
+      if (!reader) {
+        res.end();
+        return;
+      }
+      while (true) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        if (value) res.write(Buffer.from(value));
+      }
+      res.end();
+    } catch {
+      res.status(404).end();
+    }
+  },
+);
+
+function downloadSecret(): string {
+  return (
+    process.env.SCORM_DOWNLOAD_SECRET ||
+    process.env.SESSION_SECRET ||
+    "dev-scorm-secret-change-me"
+  );
+}
+
+function signDownloadToken(parts: {
+  jobId: string;
+  v: string;
+  t: string;
+  exp: number;
+}): string {
+  const payload = `${parts.jobId}|${parts.v}|${parts.t}|${parts.exp}`;
+  return crypto
+    .createHmac("sha256", downloadSecret())
+    .update(payload)
+    .digest("base64url");
+}
+
+function timingSafeEqStr(a: string, b: string): boolean {
+  const ab = Buffer.from(a);
+  const bb = Buffer.from(b);
+  if (ab.length !== bb.length) return false;
+  return crypto.timingSafeEqual(ab, bb);
+}
+
+function slugify(s: string): string {
+  return (
+    s
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, "-")
+      .replace(/^-+|-+$/g, "")
+      .slice(0, 60) || "course"
+  );
+}
+
+async function runConversion(jobId: string): Promise<void> {
+  const [job] = await db
+    .select()
+    .from(scormJobsTable)
+    .where(eq(scormJobsTable.id, jobId));
+  if (!job) return;
+
+  try {
+    const file = await storage.getObjectEntityFile(
+      `/objects/${job.sourceObjectId}`,
+    );
+    const [sourceBuf] = await file.download();
+
+    let pdfBuf: Buffer = sourceBuf;
+    if (isOfficeContentType(job.contentType)) {
+      const ext = extensionFor(job.originalFilename) || "pptx";
+      pdfBuf = await officeToPdf(sourceBuf, ext);
+    }
+
+    const pages = await renderPdfToPngs(pdfBuf);
+    if (!pages.length) {
+      throw new Error("Source produced 0 pages");
+    }
+
+    const thumbObjectIds: string[] = [];
+    for (const page of pages) {
+      const uploadURL = await storage.getObjectEntityUploadURL();
+      const u = new URL(uploadURL);
+      const m = u.pathname.match(/\/uploads\/([^/]+)$/);
+      if (!m) throw new Error("Could not derive object id");
+      const objectId = `uploads/${m[1]}`;
+      const putRes = await fetch(uploadURL, {
+        method: "PUT",
+        headers: { "Content-Type": "image/png" },
+        body: new Uint8Array(page.png),
+      });
+      if (!putRes.ok) {
+        throw new Error(`Upload of slide ${page.index} failed: ${putRes.status}`);
+      }
+      thumbObjectIds.push(objectId);
+    }
+
+    await db
+      .update(scormJobsTable)
+      .set({
+        status: "ready",
+        pageCount: pages.length,
+        thumbnailObjectIds: thumbObjectIds,
+        errorMessage: null,
+      })
+      .where(eq(scormJobsTable.id, jobId));
+  } catch (err) {
+    logger.error({ err, jobId }, "scorm conversion failed");
+    await db
+      .update(scormJobsTable)
+      .set({
+        status: "failed",
+        errorMessage: err instanceof Error ? err.message : String(err),
+      })
+      .where(eq(scormJobsTable.id, jobId));
+  }
+}
+
+export default router;
