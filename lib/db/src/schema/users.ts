@@ -1,4 +1,4 @@
-import { pgTable, text, uuid, timestamp } from "drizzle-orm/pg-core";
+import { pgTable, text, uuid, timestamp, boolean } from "drizzle-orm/pg-core";
 import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod/v4";
 
@@ -20,6 +20,15 @@ export const usersTable = pgTable("users", {
   stripeSubscriptionId: text("stripe_subscription_id"),
   subscriptionStatus: text("subscription_status"),
   currentPeriodEnd: timestamp("current_period_end", { withTimezone: true }),
+  // Roles + moderation. `is_admin` (owner-tier) and `is_operator` are
+  // mutually compatible — admin implies all operator permissions.
+  isAdmin: boolean("is_admin").notNull().default(false),
+  isOperator: boolean("is_operator").notNull().default(false),
+  suspended: boolean("suspended").notNull().default(false),
+  suspendedReason: text("suspended_reason"),
+  // Soft-delete with 30-day recovery window. Filtered out of normal
+  // queries but kept on disk so an admin can undo a misclick.
+  deletedAt: timestamp("deleted_at", { withTimezone: true }),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow().$onUpdate(() => new Date()),
 });

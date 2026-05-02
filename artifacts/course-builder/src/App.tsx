@@ -23,6 +23,12 @@ import Preview from "@/pages/Preview";
 import Branding from "@/pages/Branding";
 import Billing from "@/pages/Billing";
 import ReviewRedirect from "@/pages/ReviewRedirect";
+import AdminDashboard from "@/pages/admin/Dashboard";
+import AdminUsers from "@/pages/admin/Users";
+import AdminWaitlist from "@/pages/admin/Waitlist";
+import AdminAIUsage from "@/pages/admin/AIUsage";
+import AdminErrors from "@/pages/admin/Errors";
+import AdminSettingsPage from "@/pages/admin/Settings";
 
 // Intercept every mutation/query failure: if the server returned a 402
 // (course/AI cap or Pro-only feature), open the global UpgradeDialog
@@ -151,6 +157,25 @@ function Router() {
       </Route>
       <Route path="/billing">
         {() => <AuthGuard><Billing /></AuthGuard>}
+      </Route>
+
+      <Route path="/admin">
+        {() => <AuthGuard><AdminDashboard /></AuthGuard>}
+      </Route>
+      <Route path="/admin/users">
+        {() => <AuthGuard><AdminUsers /></AuthGuard>}
+      </Route>
+      <Route path="/admin/waitlist">
+        {() => <AuthGuard><AdminWaitlist /></AuthGuard>}
+      </Route>
+      <Route path="/admin/ai-usage">
+        {() => <AuthGuard><AdminAIUsage /></AuthGuard>}
+      </Route>
+      <Route path="/admin/errors">
+        {() => <AuthGuard><AdminErrors /></AuthGuard>}
+      </Route>
+      <Route path="/admin/settings">
+        {() => <AuthGuard><AdminSettingsPage /></AuthGuard>}
       </Route>
 
       <Route component={NotFound} />

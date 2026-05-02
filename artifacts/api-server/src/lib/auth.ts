@@ -3,6 +3,7 @@ import { getAuth, clerkClient } from "@clerk/express";
 import { db, usersTable } from "@workspace/db";
 import { eq, sql } from "drizzle-orm";
 import { maybeSeedTestAccount } from "./seedTestAccount";
+import { maybePromoteOwner } from "./adminAuth";
 
 /**
  * requireAuth — Clerk-backed session guard.
@@ -106,6 +107,29 @@ export async function requireAuth(
       // Fire-and-forget: seed a demo course for test accounts on first login.
       maybeSeedTestAccount(user.id, email).catch(() => undefined);
     }
+
+    // Block soft-deleted accounts. The row stays around for 30 days so
+    // an owner can restore it, but until then the user can't make any
+    // API calls.
+    if (user.deletedAt) {
+      res.status(403).json({ error: "Account deleted" });
+      return;
+    }
+
+    // Block suspended accounts at the gate — they keep a valid Clerk
+    // session but every API call returns 403 with the operator's reason.
+    if (user.suspended) {
+      res.status(403).json({
+        error: "Account suspended",
+        reason: user.suspendedReason ?? null,
+      });
+      return;
+    }
+
+    // Owner bootstrap: promote the OWNER_EMAIL match to is_admin on first
+    // hit. Cheap (no-op once promoted) and runs before any /admin handler
+    // so the workspace owner is never locked out.
+    await maybePromoteOwner(user.id, user.email);
 
     (req as Request & { userId: string; userEmail: string }).userId = user.id;
     (req as Request & { userId: string; userEmail: string }).userEmail =
