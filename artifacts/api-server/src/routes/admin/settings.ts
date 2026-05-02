@@ -9,6 +9,7 @@ import { eq } from "drizzle-orm";
 import { requireAuth } from "../../lib/auth";
 import { requireAdmin } from "../../lib/adminAuth";
 import { logger } from "../../lib/logger";
+import { sendEmail } from "../../lib/email/resend";
 
 const router: IRouter = Router();
 
@@ -201,6 +202,61 @@ router.put(
       .values({ key, userId: meId, action: "update" });
 
     res.json({ ok: true });
+  },
+);
+
+/**
+ * Send a real test email through the Resend pipeline. Uses whatever
+ * key + from address are currently configured (env or platform_settings)
+ * so the operator validates the full path, not just an `/api-keys`
+ * reachability ping. Recipient defaults to the admin's own email.
+ */
+router.post(
+  "/admin/settings/resend/send-test-email",
+  requireAuth,
+  requireAdmin,
+  async (req, res): Promise<void> => {
+    const meEmail = (req as AuthReq).userEmail;
+    const meId = (req as AuthReq).userId;
+    const to = String(
+      ((req.body || {}) as { to?: string }).to || meEmail || "",
+    ).trim();
+    if (!to) {
+      res.status(400).json({ ok: false, message: "No recipient address." });
+      return;
+    }
+
+    const result = await sendEmail({
+      to,
+      template: "test",
+      data: { recipient: to },
+      userId: meId,
+    });
+
+    await db
+      .insert(platformSettingsAuditTable)
+      .values({ key: "resend_api_key", userId: meId, action: "test" });
+
+    if (result.status === "sent") {
+      res.json({
+        ok: true,
+        message: `Test email sent to ${to}.`,
+        providerId: result.providerId,
+      });
+      return;
+    }
+    if (result.status === "skipped") {
+      res.json({
+        ok: true,
+        message:
+          `No Resend key configured — printed to the API server console instead (sent to ${to}).`,
+      });
+      return;
+    }
+    res.json({
+      ok: false,
+      message: `Resend failed: ${result.error}`,
+    });
   },
 );
 

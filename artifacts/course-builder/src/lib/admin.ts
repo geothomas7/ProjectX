@@ -361,3 +361,15 @@ export async function testAdminSetting(
   );
   return jsonOrThrow<{ ok: boolean; message: string }>(r);
 }
+
+export async function sendTestEmail(
+  to?: string,
+): Promise<{ ok: boolean; message: string; providerId?: string | null }> {
+  const r = await fetch(api("/admin/settings/resend/send-test-email"), {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    credentials: "include",
+    body: JSON.stringify(to ? { to } : {}),
+  });
+  return jsonOrThrow<{ ok: boolean; message: string; providerId?: string | null }>(r);
+}

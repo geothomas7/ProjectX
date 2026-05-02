@@ -4,6 +4,7 @@ import { eq, desc, sql } from "drizzle-orm";
 import { requireAuth } from "../../lib/auth";
 import { requireAdminOrOperator } from "../../lib/adminAuth";
 import { logger } from "../../lib/logger";
+import { sendEmailAsync } from "../../lib/email/resend";
 
 const router: IRouter = Router();
 
@@ -101,6 +102,17 @@ router.post(
         notes: b.notes || null,
       })
       .returning();
+
+    // Confirmation email — fire-and-forget so the admin's POST returns
+    // immediately. Public sign-up forms route through this same endpoint
+    // (the future marketing-site form will POST here) so this single
+    // hook covers both surfaces.
+    sendEmailAsync({
+      to: row.email,
+      template: "waitlist_confirmation",
+      data: { fullName: row.fullName },
+    });
+
     res.json({ entry: row });
   },
 );
@@ -217,14 +229,18 @@ router.post(
       .set({ status: "admitted" })
       .where(eq(waitlistEntriesTable.id, id));
 
-    // Stub: invite email lives in the Resend task (#47). Log so we can
-    // verify the trigger from the admin UI today.
-    logger.info(
-      { email, waitlistId: id },
-      "[waitlist] admit — invite email stub (Resend integration pending)",
-    );
+    // Invite email (Task #47). Fire-and-forget — the admin's response
+    // shouldn't block on Resend. If sending fails the row already says
+    // 'admitted' and we log the failure to email_log so the operator can
+    // re-trigger from the waitlist UI later.
+    sendEmailAsync({
+      to: email,
+      template: "waitlist_admitted",
+      data: { fullName: entry.fullName },
+    });
+    logger.info({ email, waitlistId: id }, "[waitlist] admit — invite email queued");
 
-    res.json({ ok: true, inviteSent: false });
+    res.json({ ok: true, inviteSent: true });
   },
 );
 

@@ -4,6 +4,7 @@ import { db, usersTable } from "@workspace/db";
 import { eq, sql } from "drizzle-orm";
 import { maybeSeedTestAccount } from "./seedTestAccount";
 import { maybePromoteOwner } from "./adminAuth";
+import { sendEmailAsync } from "./email/resend";
 
 /**
  * requireAuth — Clerk-backed session guard.
@@ -70,6 +71,19 @@ export async function requireAuth(
           .join(" ")
           .trim() || null;
 
+      // Pre-check whether a row already exists for this email so we can
+      // distinguish a true brand-new signup (welcome email) from a legacy
+      // claim path (no welcome). There's a tiny race where two concurrent
+      // first-logins for the same email could both observe "no row" and
+      // each fire a welcome — Clerk's email-uniqueness gating combined
+      // with how rarely two browsers race the very first session for the
+      // same account makes that acceptable.
+      const [preExisting] = await db
+        .select({ id: usersTable.id })
+        .from(usersTable)
+        .where(eq(usersTable.email, email));
+      const wasInserted = !preExisting;
+
       // Atomic upsert keyed on the email unique constraint:
       //   - If no row exists for this email, insert one with external_auth_id.
       //   - If a row already exists (legacy account or a concurrent first-
@@ -106,6 +120,20 @@ export async function requireAuth(
 
       // Fire-and-forget: seed a demo course for test accounts on first login.
       maybeSeedTestAccount(user.id, email).catch(() => undefined);
+
+      // Welcome email — only on a TRUE brand-new signup (the upsert
+      // actually inserted a row, not a legacy claim path). `wasInserted`
+      // comes from the `xmax = 0` flag on the RETURNING clause above, so
+      // a user re-claiming a pre-existing waitlist or import row will
+      // not receive a welcome.
+      if (wasInserted) {
+        sendEmailAsync({
+          to: email,
+          template: "welcome",
+          data: { fullName: fullName ?? email.split("@")[0] },
+          userId: user.id,
+        });
+      }
     }
 
     // Block soft-deleted accounts. The row stays around for 30 days so

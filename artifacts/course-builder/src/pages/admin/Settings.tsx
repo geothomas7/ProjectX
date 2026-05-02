@@ -3,6 +3,7 @@ import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import {
   fetchAdminSettings,
   saveAdminSetting,
+  sendTestEmail,
   testAdminSetting,
   type AdminSettings,
 } from "@/lib/admin";
@@ -176,6 +177,20 @@ function SecretField({
       }),
   });
 
+  // Resend gets an extra "Send test email" button that exercises the
+  // full send pipeline (key + from + template render + Resend API),
+  // not just the /api-keys reachability ping above. The recipient is
+  // the signed-in admin's own email — server resolves it from session.
+  const sendTest = useMutation({
+    mutationFn: () => sendTestEmail(),
+    onSuccess: (r) =>
+      toast({
+        title: r.ok ? "Test email sent" : "Test email failed",
+        description: r.message,
+        variant: r.ok ? "default" : "destructive",
+      }),
+  });
+
   return (
     <Card>
       <CardHeader>
@@ -197,7 +212,7 @@ function SecretField({
             data-testid={`input-secret-${field.key}`}
           />
         </div>
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
           <Button
             disabled={!value.trim()}
             onClick={() => onSaveRequested(value.trim())}
@@ -213,6 +228,16 @@ function SecretField({
           >
             Test connection
           </Button>
+          {field.key === "resend_api_key" && (
+            <Button
+              variant="outline"
+              onClick={() => sendTest.mutate()}
+              disabled={sendTest.isPending}
+              data-testid="btn-send-test-email"
+            >
+              {sendTest.isPending ? "Sending…" : "Send test email"}
+            </Button>
+          )}
         </div>
         {entry?.updatedAt && (
           <div className="text-xs text-muted-foreground">

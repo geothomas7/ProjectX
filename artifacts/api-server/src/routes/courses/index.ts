@@ -13,6 +13,7 @@ import {
   recordAiUsage,
   requirePro,
 } from "../../lib/billing";
+import { sendEmailAsync } from "../../lib/email/resend";
 
 const router: IRouter = Router();
 
@@ -357,6 +358,31 @@ async function runGenerationLoop(opts: {
   await db.update(coursesTable).set({ status: "review" }).where(eq(coursesTable.id, courseId));
   await snapshotCourse({ courseId, userId, label: "Modules generated" });
   publishGenerationEvent(courseId, { type: "complete" });
+
+  // Course-generation-complete email (Task #47). Fetch the user's email
+  // here rather than threading it through every callsite — generation is
+  // long-running so a single extra SELECT is negligible. Fire-and-forget
+  // because the SSE 'complete' event has already gone out.
+  try {
+    const [u] = await db
+      .select({ email: usersTable.email, fullName: usersTable.fullName })
+      .from(usersTable)
+      .where(eq(usersTable.id, userId));
+    if (u?.email) {
+      sendEmailAsync({
+        to: u.email,
+        template: "course_generation_complete",
+        data: {
+          courseTitle: course.title,
+          courseId,
+          fullName: u.fullName,
+        },
+        userId,
+      });
+    }
+  } catch {
+    // Email failure must not break the generation finalizer.
+  }
 }
 
 router.post("/courses/:id/generate", requireAuth, enforceAiQuota, async (req, res): Promise<void> => {

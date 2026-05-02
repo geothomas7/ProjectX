@@ -71,3 +71,42 @@ pnpm --filter db migrate     # run any ad-hoc SQL migrations under lib/db/migrat
 ```
 
 Both steps run automatically after every task merge via `scripts/post-merge.sh`.
+
+---
+
+## Transactional Email (Resend)
+
+CourseAI sends five transactional emails through Resend. The pipeline lives in `artifacts/api-server/src/lib/email/` (sender + HTML templates) and every send is recorded in the `email_log` table for audit.
+
+| Trigger | Template | Fired from |
+| --- | --- | --- |
+| First sign-in (Clerk user upserted) | `welcome` | `lib/auth.ts` |
+| Public/admin waitlist sign-up | `waitlist_confirmation` | `routes/admin/waitlist.ts` (POST) |
+| Admin admits a waitlist entry | `waitlist_admitted` | `routes/admin/waitlist.ts` (`/admit`) |
+| Course generation finishes | `course_generation_complete` | `routes/courses/index.ts` (`runGenerationLoop` finalizer) |
+| Stripe `customer.subscription.created` / `invoice.paid` | `payment_confirmation` | `lib/webhookHandlers.ts` |
+
+Configuration:
+
+- `RESEND_API_KEY` — env var takes precedence; falls back to the `resend_api_key` row in `platform_settings` (set from `/admin/settings`).
+- `RESEND_FROM` — optional override; defaults to `CourseAI <onboarding@resend.dev>` (Resend's free shared sender). For production, set this to a verified-domain address.
+- When **no key is configured AND `NODE_ENV !== "production"`**, the sender prints a one-line preview to the API server console instead of calling Resend, and writes a `status='skipped'` row to `email_log`. Production with no key fails loudly (`status='failed'`) so monitoring catches it.
+
+### Sending a test email
+
+In `/admin/settings`, the Resend card has a **Send test email** button next to **Test connection**. The button hits `POST /api/admin/settings/resend/send-test-email`, which renders the `test` template and sends to the signed-in admin's own email. The result toasts with either the Resend message id or the error.
+
+---
+
+## Clerk Password Reset
+
+Password reset is handled entirely by Clerk on the hosted sign-in page — there is **no custom reset flow** in the app codebase. The reset link is the standard one Clerk renders on `/sign-in` ("Forgot password?"), proxied through `CLERK_PROXY_PATH` (see `middlewares/clerkProxyMiddleware`).
+
+To verify the flow end-to-end against a dev workspace:
+
+1. Open `/sign-in`, click **Forgot password?**.
+2. Enter a seeded test email (e.g. `test@test-courseai.dev`).
+3. Clerk sends the reset email from its own infrastructure (NOT through Resend) to the address on file. In dev, Clerk's free instance delivers to verified inboxes only; for the seeded `*@test-courseai.dev` accounts you'll need to inspect the Clerk dashboard's "Recent emails" log to grab the reset link.
+4. Set a new password on the Clerk-hosted page; user is redirected back to `/sign-in`.
+
+Note: the seed script provisions all four accounts with `password123`. After a real reset the new password takes effect immediately and the seed script will NOT overwrite it on subsequent runs (Clerk returns 422 for password reuse on existing users, which the seed script handles by skipping the user).
