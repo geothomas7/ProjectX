@@ -188,9 +188,10 @@ export default function Home() {
 
       await processJob.mutateAsync({ jobId: jobData.jobId });
       
-    } catch (err: any) {
+    } catch (err: unknown) {
       console.error(err);
-      setUploadError(err.message || "Failed to upload file");
+      const message = err instanceof Error ? err.message : "Failed to upload file";
+      setUploadError(message);
       setJobId(null);
       setFile(null);
     } finally {
@@ -220,10 +221,12 @@ export default function Home() {
       });
       // Trigger the actual download.
       window.location.href = response.downloadURL;
-    } catch (err: any) {
+    } catch (err: unknown) {
+      const message =
+        err instanceof Error ? err.message : "Could not generate the download link.";
       toast({
         title: "Download Failed",
-        description: err.message || "Could not generate the download link.",
+        description: message,
         variant: "destructive",
       });
     }

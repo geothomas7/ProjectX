@@ -14,18 +14,45 @@ const OFFICE_MIMES = new Set([
   "application/vnd.oasis.opendocument.text",
 ]);
 
-export function isSupportedContentType(ct: string): boolean {
-  const c = ct.toLowerCase();
-  return PDF_MIME.has(c) || OFFICE_MIMES.has(c);
-}
-
-export function isOfficeContentType(ct: string): boolean {
-  return OFFICE_MIMES.has(ct.toLowerCase());
-}
+const SUPPORTED_EXTS = new Set([
+  "pdf",
+  "ppt",
+  "pptx",
+  "doc",
+  "docx",
+  "odp",
+  "odt",
+]);
+const OFFICE_EXTS = new Set(["ppt", "pptx", "doc", "docx", "odp", "odt"]);
 
 export function extensionFor(filename: string): string {
   const idx = filename.lastIndexOf(".");
   return idx >= 0 ? filename.slice(idx + 1).toLowerCase() : "";
+}
+
+/**
+ * Accept the upload if either the MIME or the filename extension matches
+ * a supported document type. Browsers report inconsistent MIME types for
+ * legacy `.ppt` / `.doc` (often `application/octet-stream` or empty), so
+ * the extension fallback is the source of truth in that case.
+ */
+export function isSupportedContentType(ct: string, filename?: string): boolean {
+  const c = (ct || "").toLowerCase();
+  if (PDF_MIME.has(c) || OFFICE_MIMES.has(c)) return true;
+  if (filename) {
+    return SUPPORTED_EXTS.has(extensionFor(filename));
+  }
+  return false;
+}
+
+export function isOfficeContentType(ct: string, filename?: string): boolean {
+  const c = (ct || "").toLowerCase();
+  if (OFFICE_MIMES.has(c)) return true;
+  if (PDF_MIME.has(c)) return false;
+  if (filename) {
+    return OFFICE_EXTS.has(extensionFor(filename));
+  }
+  return false;
 }
 
 /**

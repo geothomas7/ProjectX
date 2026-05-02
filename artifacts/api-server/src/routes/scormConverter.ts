@@ -66,10 +66,10 @@ router.post("/scorm/jobs", async (req: Request, res: Response) => {
     return;
   }
   const { filename, contentType, sizeBytes } = parsed.data;
-  if (!isSupportedContentType(contentType)) {
+  if (!isSupportedContentType(contentType, filename)) {
     res
       .status(400)
-      .json({ error: "Unsupported file type. Use PDF, PPTX, or DOCX." });
+      .json({ error: "Unsupported file type. Use PDF, PPT, PPTX, DOC, or DOCX." });
     return;
   }
   if (sizeBytes > MAX_BYTES) {
@@ -499,7 +499,7 @@ async function runConversion(jobId: string): Promise<void> {
     const [sourceBuf] = await file.download();
 
     let pdfBuf: Buffer = sourceBuf;
-    if (isOfficeContentType(job.contentType)) {
+    if (isOfficeContentType(job.contentType, job.originalFilename)) {
       const ext = extensionFor(job.originalFilename) || "pptx";
       pdfBuf = await officeToPdf(sourceBuf, ext);
     }
