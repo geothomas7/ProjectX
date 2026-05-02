@@ -53,6 +53,9 @@ export default function Generate() {
           const next: Record<string, string> = {};
           for (const m of data.modules) next[m.id] = m.status;
           setLiveStatus(next);
+          // Clear stale page progress on snapshot (sent on reconnect) to avoid
+          // showing outdated "Writing page X/Y" after a transient disconnect.
+          setPageProgress({});
           if (data.pendingClarifyingQuestion) {
             refetchCourse();
           }

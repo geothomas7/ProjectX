@@ -271,11 +271,13 @@ router.post("/courses/:id/generate", requireAuth, enforceAiQuota, async (req, re
           const matchingPage = pages.find(p => p.title === genPage.title) || pages[pi];
           if (!matchingPage) continue;
           // Emit per-page progress before writing blocks so the UI updates immediately.
+          // Use the planned page count (pages.length) as the denominator so the
+          // X/Y fraction stays stable even when the model over/under-returns pages.
           publishGenerationEvent(id, {
             type: "page-update",
             moduleId: mod.id,
             pageIndex: pi + 1,
-            pageCount: generatedPages.length,
+            pageCount: pages.length || generatedPages.length,
             pageTitle: genPage.title,
           });
           for (let i = 0; i < genPage.blocks.length; i++) {
