@@ -236,7 +236,9 @@ runs automatically after each task merge in dev and after each deploy in
 prod). Applied migrations are tracked in the `_app_migrations` table, so
 re-running is a no-op.
 
-The migration's `UPDATE` only matches rows whose values are exactly the
-OLD defaults — users who personalised their branding on `/settings/branding`
-are left untouched. The development database was migrated during Task #42
-(22 rows back-filled).
+The migration's `UPDATE` only matches rows where BOTH `primary_color` AND
+`accent_color` are still exactly the OLD defaults. A user who has changed
+either colour on `/settings/branding` has shown intent to manage their own
+brand, so we leave the un-customised half alone too — flipping their other
+colour to the new platform amber/slate could break the harmony they chose.
+The development database was migrated during Task #42 (22 rows back-filled).
