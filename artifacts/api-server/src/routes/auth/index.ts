@@ -1,6 +1,6 @@
 import { Router, type IRouter } from "express";
 import { db, usersTable } from "@workspace/db";
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { requireAuth } from "../../lib/auth";
 
 const router: IRouter = Router();
@@ -92,18 +92,14 @@ router.patch("/auth/me", requireAuth, async (req, res): Promise<void> => {
     }
   }
 
-  // Onboarding completion is one-way: once stamped, ignore subsequent
-  // requests so a re-trigger of the tooltip OR a second SCORM export
-  // doesn't move the timestamp forward. This keeps the welcome modal
-  // permanently dismissed for any user who has finished the flow once.
+  // Onboarding completion is one-way: once stamped, the value never
+  // moves. Implemented as a single atomic UPDATE expression so a
+  // simultaneous tooltip-dismiss + SCORM-export-toast (each issuing
+  // its own PATCH) cannot race past a select-then-update check and
+  // overwrite the original timestamp. `coalesce` keeps the existing
+  // non-null value; null rows get stamped with now().
   if (completeOnboarding === true) {
-    const [existing] = await db
-      .select({ onboardingCompletedAt: usersTable.onboardingCompletedAt })
-      .from(usersTable)
-      .where(eq(usersTable.id, userId));
-    if (existing && existing.onboardingCompletedAt === null) {
-      updateData.onboardingCompletedAt = new Date();
-    }
+    updateData.onboardingCompletedAt = sql`coalesce(${usersTable.onboardingCompletedAt}, now())`;
   }
 
   // Empty PATCH body is a no-op; just return the current row so the

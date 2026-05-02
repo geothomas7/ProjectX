@@ -13,7 +13,8 @@ import { format } from "date-fns";
 import { useDocumentTitle } from "@/hooks/use-document-title";
 import { fetchBillingSnapshot } from "@/lib/billing";
 import { UpgradeDialog } from "@/components/UpgradeDialog";
-import { useState } from "react";
+import { OnboardingWelcomeDialog } from "@/components/OnboardingWelcomeDialog";
+import { useState, useEffect, useRef } from "react";
 
 export default function Dashboard() {
   useDocumentTitle("Dashboard");
@@ -25,7 +26,30 @@ export default function Dashboard() {
     staleTime: 30_000,
   });
   const [upgradeOpen, setUpgradeOpen] = useState(false);
+  const [onboardingOpen, setOnboardingOpen] = useState(false);
   const [, navigate] = useLocation();
+
+  // First-run onboarding (Task #48). Open the welcome modal at most
+  // once per mount for any user who hasn't completed onboarding AND
+  // owns zero courses. We wait until both /auth/me and /courses have
+  // resolved so we never pop the modal for an existing user just
+  // because their courses list was still loading, and we use a ref
+  // guard so a background refetch (which returns a new array
+  // reference) can't reopen the modal after the user has closed it.
+  // It WILL re-appear on the next dashboard mount if the user closes
+  // without completing — that's intentional so a refresh mid-flow
+  // doesn't strand them.
+  const onboardingShownRef = useRef(false);
+  useEffect(() => {
+    if (onboardingShownRef.current) return;
+    if (isLoading) return;
+    if (!user) return;
+    if (user.onboardingCompletedAt) return;
+    if (!courses) return;
+    if (courses.length > 0) return;
+    onboardingShownRef.current = true;
+    setOnboardingOpen(true);
+  }, [isLoading, user, courses]);
   const isPro = billing.data?.plan === "pro";
   const courseLimit = billing.data?.limits.maxCourses;
   const courseCount = billing.data?.usage.courseCount ?? 0;
@@ -100,6 +124,11 @@ export default function Dashboard() {
           onOpenChange={setUpgradeOpen}
           title="You've used all 3 free courses"
           description="Upgrade to Pro for unlimited courses, AI generations, and SCORM exports."
+        />
+        <OnboardingWelcomeDialog
+          open={onboardingOpen}
+          onOpenChange={setOnboardingOpen}
+          needsFocusQuestion={!user?.trainingFocus}
         />
 
         {isLoading ? (

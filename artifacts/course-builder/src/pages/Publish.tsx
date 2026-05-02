@@ -1,6 +1,10 @@
 import { useLocation, useParams } from "wouter";
-import { useGetCourse } from "@workspace/api-client-react";
-import { useQuery } from "@tanstack/react-query";
+import {
+  useGetCourse,
+  useUpdateMe,
+  getGetMeQueryKey,
+} from "@workspace/api-client-react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -11,6 +15,7 @@ import { useState } from "react";
 import { useDocumentTitle } from "@/hooks/use-document-title";
 import { fetchBillingSnapshot } from "@/lib/billing";
 import { UpgradeDialog } from "@/components/UpgradeDialog";
+import { useAuth } from "@/contexts/AuthContext";
 
 const apiBase = import.meta.env.BASE_URL.replace(/\/$/, "");
 
@@ -32,6 +37,18 @@ export default function Publish() {
   });
   const canDownloadScorm = billing.data?.limits.scormDownload ?? false;
 
+  // First-run onboarding (Task #48): when a brand-new user kicks off
+  // their first SCORM export we show a celebratory toast and stamp
+  // `users.onboarding_completed_at` so the welcome modal + publish
+  // tooltip never replay. The download itself is a `window.location`
+  // navigation so we can't easily wait for actual completion; we treat
+  // "user clicked + we initiated the download" as success — a server
+  // error would surface as a download failure on the browser side and
+  // is rare enough not to gate the milestone.
+  const { user: currentUser } = useAuth();
+  const updateMe = useUpdateMe();
+  const queryClient = useQueryClient();
+
   const previewUrl = `${window.location.origin}${apiBase}/preview/${id}`;
 
   const handleCopyLink = () => {
@@ -46,7 +63,20 @@ export default function Publish() {
       setUpgradeOpen(true);
       return;
     }
+    const isFirstExport = !!currentUser && !currentUser.onboardingCompletedAt;
     window.location.href = `${apiBase}/api/courses/${id}/export-scorm`;
+    if (isFirstExport) {
+      toast({
+        title: "Your first course is live!",
+        description:
+          "Send the SCORM zip to your LMS team to test. We'll keep your draft saved here.",
+        duration: 8000,
+      });
+      updateMe.mutate(
+        { data: { completeOnboarding: true } },
+        { onSuccess: () => queryClient.invalidateQueries({ queryKey: getGetMeQueryKey() }) },
+      );
+    }
   };
 
   return (

@@ -33,6 +33,9 @@ import {
 import { EditorBlock, DEFAULT_BLOCK_CONTENT } from "@/components/blocks/EditorBlock";
 import { useDocumentTitle } from "@/hooks/use-document-title";
 import { UniversalChatPanel } from "@/components/UniversalChatPanel";
+import { Popover, PopoverAnchor, PopoverContent } from "@/components/ui/popover";
+import { useAuth } from "@/contexts/AuthContext";
+import { useUpdateMe, getGetMeQueryKey } from "@workspace/api-client-react";
 
 type SaveStatus = "saved" | "saving" | "idle";
 
@@ -156,6 +159,66 @@ export default function Editor() {
   const [briefDraft, setBriefDraft] = useState("");
   const [chatOpen, setChatOpen] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
+
+  // First-run onboarding (Task #48): one-time tooltip on the Publish
+  // button that nudges a brand-new user toward their first SCORM
+  // export. Gated by:
+  //   - server `users.onboarding_completed_at` is null
+  //   - localStorage flag not set (per-user, per-browser)
+  //   - the course we're editing actually exists
+  // Auto-dismisses after 10s OR on click of the button (handled
+  // inline). Dismissal stamps the localStorage flag immediately AND
+  // PATCHes onboarding completion server-side so the flow never
+  // replays in another browser either.
+  const { user: currentUser } = useAuth();
+  const updateMe = useUpdateMe();
+  const dismissedRef = useRef(false);
+  const [publishTipOpen, setPublishTipOpen] = useState(false);
+  const publishTipTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const tipStorageKey = currentUser
+    ? `coursebuilder.onboarding.publishTipDismissed.${currentUser.id}`
+    : null;
+
+  const dismissPublishTip = useCallback(() => {
+    if (dismissedRef.current) return;
+    dismissedRef.current = true;
+    setPublishTipOpen(false);
+    if (publishTipTimerRef.current) {
+      clearTimeout(publishTipTimerRef.current);
+      publishTipTimerRef.current = null;
+    }
+    if (tipStorageKey) {
+      try { localStorage.setItem(tipStorageKey, "1"); } catch { /* quota / private mode */ }
+    }
+    // Best-effort server stamp — silent on failure since the local
+    // flag already prevents a re-prompt in this browser. The next
+    // /auth/me refresh will pick up the canonical value.
+    updateMe.mutate(
+      { data: { completeOnboarding: true } },
+      { onSuccess: () => queryClient.invalidateQueries({ queryKey: getGetMeQueryKey() }) },
+    );
+  }, [tipStorageKey, updateMe, queryClient]);
+
+  useEffect(() => {
+    if (publishTipOpen) return;
+    if (dismissedRef.current) return;
+    if (!currentUser) return;
+    if (currentUser.onboardingCompletedAt) return;
+    if (!tipStorageKey) return;
+    if (!course) return;
+    let alreadyDismissed = false;
+    try { alreadyDismissed = localStorage.getItem(tipStorageKey) === "1"; } catch { /* ignore */ }
+    if (alreadyDismissed) {
+      dismissedRef.current = true;
+      return;
+    }
+    setPublishTipOpen(true);
+    publishTipTimerRef.current = setTimeout(() => dismissPublishTip(), 10_000);
+  }, [currentUser, course, tipStorageKey, publishTipOpen, dismissPublishTip]);
+
+  useEffect(() => () => {
+    if (publishTipTimerRef.current) clearTimeout(publishTipTimerRef.current);
+  }, []);
 
   const [selectedPageId, setSelectedPageId] = useState<string | null>(null);
   const [courseTitle, setCourseTitle] = useState("");
@@ -784,13 +847,42 @@ export default function Editor() {
           >
             <Play className="w-4 h-4" aria-hidden="true" /> <span className="hidden sm:inline">Preview</span>
           </Button>
-          <Button
-            size="sm"
-            className="bg-primary gap-1.5"
-            onClick={() => setLocation(`/course/${id}/publish`)}
-          >
-            <span className="hidden sm:inline">Review & Publish</span><span className="sm:hidden">Publish</span>
-          </Button>
+          <Popover open={publishTipOpen}>
+            <PopoverAnchor asChild>
+              <Button
+                size="sm"
+                className="bg-primary gap-1.5"
+                onClick={() => {
+                  // Dismiss the one-time onboarding tooltip the moment
+                  // the user clicks Publish (Task #48). They've taken
+                  // the action it was nudging them toward, so the
+                  // tooltip has done its job.
+                  if (publishTipOpen) dismissPublishTip();
+                  setLocation(`/course/${id}/publish`);
+                }}
+                data-testid="button-review-publish"
+              >
+                <span className="hidden sm:inline">Review & Publish</span><span className="sm:hidden">Publish</span>
+              </Button>
+            </PopoverAnchor>
+            <PopoverContent
+              side="bottom"
+              align="end"
+              className="w-72 text-sm"
+              data-testid="onboarding-publish-tooltip"
+              // Keep keyboard focus on whatever the user was editing
+              // — the popover is informational, not interactive.
+              onOpenAutoFocus={(e) => e.preventDefault()}
+              // Treat any outside click as dismissal so the tooltip
+              // doesn't trap clicks anywhere else on the editor.
+              onInteractOutside={() => dismissPublishTip()}
+            >
+              <p className="font-medium mb-1">Ready to test it in your LMS?</p>
+              <p className="text-muted-foreground">
+                Click here to export your course as a SCORM package.
+              </p>
+            </PopoverContent>
+          </Popover>
 
           <DropdownMenu>
             <DropdownMenuTrigger asChild>

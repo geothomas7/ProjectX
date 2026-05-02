@@ -1,12 +1,14 @@
-import { useState } from "react";
+import { useState, useEffect, useRef } from "react";
 import { useLocation, Link } from "wouter";
-import { usePlanCourse } from "@workspace/api-client-react";
+import { usePlanCourse, useListCourses } from "@workspace/api-client-react";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { Label } from "@/components/ui/label";
 import { Sparkles, ArrowLeft } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
 import { useDocumentTitle } from "@/hooks/use-document-title";
+import { useAuth } from "@/contexts/AuthContext";
+import { starterPromptFor } from "@/components/OnboardingWelcomeDialog";
 
 const EXAMPLES = [
   "A compliance course on data privacy and GDPR for new engineering hires.",
@@ -19,8 +21,26 @@ export default function Create() {
   const [, setLocation] = useLocation();
   const { toast } = useToast();
   const planCourse = usePlanCourse();
+  const { user } = useAuth();
+  const { data: courses } = useListCourses();
 
   const [prompt, setPrompt] = useState("");
+  // First-run onboarding (Task #48): pre-fill the textarea with a
+  // training-focus-matched example the very first time a brand-new user
+  // (zero courses, no completed onboarding) lands here. We only stamp
+  // the prefill once per mount via a ref so the user's edits aren't
+  // clobbered when /courses refetches in the background.
+  const prefilledRef = useRef(false);
+  useEffect(() => {
+    if (prefilledRef.current) return;
+    if (!user) return;
+    if (courses === undefined) return;
+    if (user.onboardingCompletedAt) return;
+    if (courses.length > 0) return;
+    if (prompt.length > 0) return;
+    setPrompt(starterPromptFor(user.trainingFocus));
+    prefilledRef.current = true;
+  }, [user, courses, prompt.length]);
 
   const handleSubmit = async () => {
     if (!prompt.trim()) {
