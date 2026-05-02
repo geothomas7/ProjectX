@@ -585,7 +585,7 @@ function ImproveWithAi({ block, onUpdate }: { block: Block; onUpdate: EditorBloc
           <Wand2 className="w-3.5 h-3.5" />
         </Button>
       </PopoverTrigger>
-      <PopoverContent side="left" align="start" className="w-80 p-3 space-y-2">
+      <PopoverContent side="top" align="end" sideOffset={6} className="w-80 p-3 space-y-2">
         {pendingQuestion ? (
           <>
             <div className="text-xs font-semibold text-muted-foreground uppercase tracking-wide">AI needs more info</div>

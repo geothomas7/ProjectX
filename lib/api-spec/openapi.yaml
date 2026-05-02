@@ -228,6 +228,40 @@ paths:
               schema:
                 $ref: "#/components/schemas/RefinePlanResult"
 
+  /courses/{id}/resume-generation:
+    post:
+      operationId: resumeGeneration
+      tags: [courses]
+      summary: Resume a paused generation by answering the pending clarifying question
+      description: |
+        When the AI returns a clarifying question during module generation, the
+        loop pauses with the question persisted on the course. Call this
+        endpoint with the user's answer to record it on the course brief and
+        re-enter the generation loop where it left off.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ResumeGenerationRequest"
+      responses:
+        "200":
+          description: Resume accepted; generation continues asynchronously
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok:
+                    type: boolean
+                required: [ok]
+
   /courses/{id}/messages:
     get:
       operationId: listCourseMessages
@@ -1202,6 +1236,19 @@ components:
         message:
           type: string
       required: [message]
+
+    ResumeGenerationRequest:
+      type: object
+      description: |
+        Body for `POST /courses/{id}/resume-generation`. The `answer` is the
+        user's response to the pending clarifying question — typically the
+        text of the chip they clicked or a free-text reply they typed.
+      properties:
+        answer:
+          type: string
+        tone:
+          type: string
+      required: [answer]
 
     RefinePlanResult:
       type: object

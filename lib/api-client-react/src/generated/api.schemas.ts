@@ -422,6 +422,17 @@ export interface RefinePlanRequest {
   message: string;
 }
 
+/**
+ * Body for `POST /courses/{id}/resume-generation`. The `answer` is the
+user's response to the pending clarifying question — typically the
+text of the chip they clicked or a free-text reply they typed.
+
+ */
+export interface ResumeGenerationRequest {
+  answer: string;
+  tone?: string;
+}
+
 export interface RefinePlanResult {
   ok: boolean;
   assistantMessage: string;
@@ -589,6 +600,10 @@ export interface CourseAnalytics {
   dropOff: CourseAnalyticsDropOffItem[];
   recentSessions: CourseAnalyticsRecentSessionsItem[];
 }
+
+export type ResumeGeneration200 = {
+  ok: boolean;
+};
 
 export type ListCourseVersionsParams = {
   /**

@@ -226,7 +226,7 @@ export function parseClarifyingQuestion(raw: unknown): ClarifyingPayload | null 
   return null;
 }
 
-export interface CoursePlanResult {
+export interface CoursePlanData {
   title: string;
   description: string;
   audience: { role: string; level: string; context: string };
@@ -238,16 +238,26 @@ export interface CoursePlanResult {
   inferredAudienceLevel: string;
   inferredCourseLength: string;
   inferredStyle: string;
-  clarifyingQuestion: string | null;
-  clarifyingOptions: string[] | null;
 }
+
+/**
+ * Uniform tagged-union return shape used by every AI wrapper in this file.
+ * Either the model produced a usable `result` OR it asked the human a
+ * `clarifying_question`. For wrappers where the model is asked to keep
+ * emitting a "best effort" payload alongside the question, the partial data
+ * is exposed as `partial` on the clarifying branch so callers can choose
+ * to surface it (course plan + module pages do this; refine does not).
+ */
+export type CoursePlanWrapped =
+  | { kind: "result"; plan: CoursePlanData }
+  | { kind: "clarifying_question"; question: string; options: string[] | null; partial: CoursePlanData };
 
 export async function generateCoursePlan(opts: {
   prompt: string;
   brief?: Record<string, unknown>;
   userId: string;
   courseId?: string;
-}): Promise<CoursePlanResult> {
+}): Promise<CoursePlanWrapped> {
   const userMsg = `Create a course plan for this freeform prompt: "${opts.prompt}"\n\nInfer audience level, course length, and style from the prompt itself.`;
 
   const result = await runTask({
@@ -263,21 +273,23 @@ export async function generateCoursePlan(opts: {
 
   const parsed = extractJson(result.text) as Record<string, unknown>;
   const clarifying = parseClarifyingQuestion(parsed.clarifying_question);
-  return {
+  const plan: CoursePlanData = {
     title: parsed.title as string,
     description: parsed.description as string,
     audience: (parsed.audience as { role: string; level: string; context: string }) || { role: "", level: (parsed.inferred_audience_level as string) || "beginner", context: "" },
     estimatedDurationMinutes: (parsed.estimated_duration_minutes as number) || 25,
     learningOutcomes: (parsed.learning_outcomes as string[]) || [],
-    modules: (parsed.modules as CoursePlanResult["modules"]) || [],
-    assessment: (parsed.assessment as CoursePlanResult["assessment"]) || { title: "Final Assessment", question_count: 10, pass_threshold: 80, description: "" },
+    modules: (parsed.modules as CoursePlanData["modules"]) || [],
+    assessment: (parsed.assessment as CoursePlanData["assessment"]) || { title: "Final Assessment", question_count: 10, pass_threshold: 80, description: "" },
     recommendedTone: (parsed.recommended_tone as string) || "professional",
     inferredAudienceLevel: (parsed.inferred_audience_level as string) || "beginner",
     inferredCourseLength: (parsed.inferred_course_length as string) || "standard",
     inferredStyle: (parsed.inferred_style as string) || "Conversational",
-    clarifyingQuestion: clarifying?.question ?? null,
-    clarifyingOptions: clarifying?.options ?? null,
   };
+  if (clarifying) {
+    return { kind: "clarifying_question", question: clarifying.question, options: clarifying.options, partial: plan };
+  }
+  return { kind: "result", plan };
 }
 
 export interface GeneratedPage {
@@ -285,11 +297,9 @@ export interface GeneratedPage {
   blocks: { type: string; content: Record<string, unknown> }[];
 }
 
-export interface ModuleGenerationResult {
-  pages: GeneratedPage[];
-  clarifyingQuestion: string | null;
-  clarifyingOptions: string[] | null;
-}
+export type ModuleGenerationWrapped =
+  | { kind: "result"; pages: GeneratedPage[] }
+  | { kind: "clarifying_question"; question: string; options: string[] | null; partial: GeneratedPage[] };
 
 export async function generateModuleContent(opts: {
   courseBrief: Record<string, unknown>;
@@ -299,7 +309,7 @@ export async function generateModuleContent(opts: {
   tone: string;
   userId: string;
   courseId?: string;
-}): Promise<ModuleGenerationResult> {
+}): Promise<ModuleGenerationWrapped> {
   const userMsg = `MODULE TO GENERATE:
 Title: ${opts.module.title}
 Objective: ${opts.module.objective}
@@ -328,23 +338,31 @@ Content should directly support these learning outcomes: ${opts.outcomes.join(";
     throw err;
   }
   const clarifying = parseClarifyingQuestion(parsed.clarifying_question);
-  return {
-    pages: (parsed.pages as GeneratedPage[]) || [],
-    clarifyingQuestion: clarifying?.question ?? null,
-    clarifyingOptions: clarifying?.options ?? null,
-  };
+  const pages = (parsed.pages as GeneratedPage[]) || [];
+  if (clarifying) {
+    return { kind: "clarifying_question", question: clarifying.question, options: clarifying.options, partial: pages };
+  }
+  return { kind: "result", pages };
 }
 
-export interface RefinedPlan {
+export interface RefinedPlanData {
   title: string;
   description: string;
   learningOutcomes: string[];
   modules: { title: string; objective: string; pages: { title: string; description: string }[] }[];
   recommendedTone: string;
   assistantMessage: string;
-  clarifyingQuestion: string | null;
-  clarifyingOptions: string[] | null;
 }
+
+/**
+ * Refine doesn't surface a partial — the prompt instructs the model to leave
+ * the plan unchanged when it asks for clarification, so there's nothing
+ * useful to expose alongside the question. We DO carry the assistantMessage
+ * through so callers can still show it in the chat thread.
+ */
+export type RefineCoursePlanWrapped =
+  | { kind: "result"; refined: RefinedPlanData }
+  | { kind: "clarifying_question"; question: string; options: string[] | null; assistantMessage: string };
 
 export async function refineCoursePlan(opts: {
   courseBrief: Record<string, unknown>;
@@ -359,7 +377,7 @@ export async function refineCoursePlan(opts: {
   thread: { role: string; content: string }[];
   userId: string;
   courseId?: string;
-}): Promise<RefinedPlan> {
+}): Promise<RefineCoursePlanWrapped> {
   const threadStr = opts.thread.length
     ? `PRIOR THREAD:\n${opts.thread.map(m => `${m.role.toUpperCase()}: ${m.content}`).join("\n")}\n\n`
     : "";
@@ -378,16 +396,19 @@ export async function refineCoursePlan(opts: {
 
   const parsed = extractJson(result.text) as Record<string, unknown>;
   const clarifying = parseClarifyingQuestion(parsed.clarifying_question);
-  return {
+  const assistantMessage = (parsed.assistant_message as string) || (clarifying ? "I need a bit more info before I change the plan." : "Plan updated.");
+  if (clarifying) {
+    return { kind: "clarifying_question", question: clarifying.question, options: clarifying.options, assistantMessage };
+  }
+  const refined: RefinedPlanData = {
     title: (parsed.title as string) || opts.currentPlan.title,
     description: (parsed.description as string) || opts.currentPlan.description,
     learningOutcomes: (parsed.learning_outcomes as string[]) || opts.currentPlan.learningOutcomes,
-    modules: (parsed.modules as RefinedPlan["modules"]) || opts.currentPlan.modules,
+    modules: (parsed.modules as RefinedPlanData["modules"]) || opts.currentPlan.modules,
     recommendedTone: (parsed.recommended_tone as string) || opts.currentPlan.recommendedTone,
-    assistantMessage: (parsed.assistant_message as string) || "Plan updated.",
-    clarifyingQuestion: clarifying?.question ?? null,
-    clarifyingOptions: clarifying?.options ?? null,
+    assistantMessage,
   };
+  return { kind: "result", refined };
 }
 
 export async function generateQualityReview(opts: {

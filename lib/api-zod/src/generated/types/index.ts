@@ -67,6 +67,8 @@ export * from "./qualityReportChecksItem";
 export * from "./refinePlanRequest";
 export * from "./refinePlanResult";
 export * from "./restoreCourseVersion200";
+export * from "./resumeGeneration200";
+export * from "./resumeGenerationRequest";
 export * from "./rewriteBlockRequest";
 export * from "./rewriteBlockResult";
 export * from "./rewriteBlockResultKind";

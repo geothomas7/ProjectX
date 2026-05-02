@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { useLocation, useParams } from "wouter";
-import { useGetCourse, useListModules, useRefinePlan, getGetCourseQueryKey, getListCourseMessagesQueryKey } from "@workspace/api-client-react";
+import { useGetCourse, useListModules, useResumeGeneration, getGetCourseQueryKey, getListCourseMessagesQueryKey } from "@workspace/api-client-react";
 import { useQueryClient } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
@@ -141,13 +141,17 @@ export default function Generate() {
   };
 
   const isWaiting = !!course?.pendingClarifyingQuestion;
-  const refinePlan = useRefinePlan();
+  // Resume the paused generation loop with the user's answer. We deliberately
+  // route through `resume-generation` (not `refine-plan`) so the loop picks
+  // up where it left off without re-doing already-`ready` modules and so
+  // the answer is recorded on the course brief for future model calls.
+  const resumeGeneration = useResumeGeneration();
   const queryClient = useQueryClient();
   const { toast } = useToast();
   const handlePickClarifyingChip = async (option: string) => {
-    if (refinePlan.isPending) return;
+    if (resumeGeneration.isPending) return;
     try {
-      await refinePlan.mutateAsync({ id, data: { message: option } });
+      await resumeGeneration.mutateAsync({ id, data: { answer: option } });
       // Refetch course (clears the pending question + banner) and the chat
       // history so the answer shows up if the user navigates back to /plan.
       await Promise.all([
@@ -220,7 +224,7 @@ export default function Generate() {
             <ClarifyingChips
               options={course?.pendingClarifyingOptions ?? null}
               onPick={handlePickClarifyingChip}
-              disabled={refinePlan.isPending}
+              disabled={resumeGeneration.isPending}
               ariaLabel="Suggested answers"
               testIdPrefix="chip-generate-clarifying"
             />

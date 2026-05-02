@@ -286,6 +286,31 @@ export const RefinePlanResponse = zod.object({
 });
 
 /**
+ * When the AI returns a clarifying question during module generation, the
+loop pauses with the question persisted on the course. Call this
+endpoint with the user's answer to record it on the course brief and
+re-enter the generation loop where it left off.
+
+ * @summary Resume a paused generation by answering the pending clarifying question
+ */
+export const ResumeGenerationParams = zod.object({
+  id: zod.coerce.string(),
+});
+
+export const ResumeGenerationBody = zod
+  .object({
+    answer: zod.string(),
+    tone: zod.string().optional(),
+  })
+  .describe(
+    "Body for `POST \/courses\/{id}\/resume-generation`. The `answer` is the\nuser's response to the pending clarifying question — typically the\ntext of the chip they clicked or a free-text reply they typed.\n",
+  );
+
+export const ResumeGenerationResponse = zod.object({
+  ok: zod.boolean(),
+});
+
+/**
  * @summary List the in-page chat thread for a course
  */
 export const ListCourseMessagesParams = zod.object({

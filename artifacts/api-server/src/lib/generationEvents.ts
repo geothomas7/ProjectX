@@ -30,6 +30,24 @@ export function clearAbort(courseId: string): void {
   abortFlags.delete(courseId);
 }
 
+// In-memory per-course generation lock. Prevents two concurrent
+// `runGenerationLoop` invocations for the same course — e.g. a user
+// double-clicks the clarifying chip and triggers two `resume-generation`
+// requests, or `generate` is fired while a paused loop is mid-resume.
+// Process-local only: a multi-process deployment would need a Redis lock
+// instead, but we currently run a single instance.
+const generationLocks = new Set<string>();
+
+export function tryAcquireGenerationLock(courseId: string): boolean {
+  if (generationLocks.has(courseId)) return false;
+  generationLocks.add(courseId);
+  return true;
+}
+
+export function releaseGenerationLock(courseId: string): void {
+  generationLocks.delete(courseId);
+}
+
 export function publishGenerationEvent(courseId: string, event: GenerationEvent): void {
   const subs = channels.get(courseId);
   if (!subs) return;

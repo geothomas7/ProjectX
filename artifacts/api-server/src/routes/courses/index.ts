@@ -5,7 +5,7 @@ import { requireAuth } from "../../lib/auth";
 import { generateCoursePlan, generateModuleContent, generateQualityReview, refineCoursePlan } from "../../lib/claude";
 import { buildScormPackage } from "../../lib/scorm";
 import { snapshotCourse, restoreCourseSnapshot } from "../../lib/snapshot";
-import { publishGenerationEvent, subscribeToGenerationEvents, requestAbort, shouldAbort, clearAbort } from "../../lib/generationEvents";
+import { publishGenerationEvent, subscribeToGenerationEvents, requestAbort, shouldAbort, clearAbort, tryAcquireGenerationLock, releaseGenerationLock } from "../../lib/generationEvents";
 import {
   enforceAiQuota,
   enforceCourseQuota,
@@ -46,8 +46,16 @@ router.post("/courses", requireAuth, enforceCourseQuota, enforceAiQuota, async (
   }
 
   const [user] = await db.select().from(usersTable).where(eq(usersTable.id, userId));
-  const plan = await generateCoursePlan({ prompt, brief: user?.orgName ? { orgName: user.orgName } : undefined, userId });
+  const planResult = await generateCoursePlan({ prompt, brief: user?.orgName ? { orgName: user.orgName } : undefined, userId });
   await recordAiUsage(userId, "generate");
+
+  // Tagged-union normalisation: both `result` and `clarifying_question`
+  // expose the plan data — the latter as `partial` (best-effort) — so we
+  // can seed the course with structure either way and only set the pending
+  // question when the model actually asked one.
+  const plan = planResult.kind === "result" ? planResult.plan : planResult.partial;
+  const clarifyingQuestion = planResult.kind === "clarifying_question" ? planResult.question : null;
+  const clarifyingOptions = planResult.kind === "clarifying_question" ? planResult.options : null;
 
   const courseBrief = {
     prompt,
@@ -71,20 +79,20 @@ router.post("/courses", requireAuth, enforceCourseQuota, enforceAiQuota, async (
     status: "planning",
     courseBrief,
     template: "professional",
-    pendingClarifyingQuestion: plan.clarifyingQuestion,
-    pendingClarifyingOptions: plan.clarifyingOptions,
+    pendingClarifyingQuestion: clarifyingQuestion,
+    pendingClarifyingOptions: clarifyingOptions,
   }).returning();
 
   // Seed the chat thread with the clarifying question (with chip options)
   // so the Plan page renders chips inline with the conversation, not just
   // in the top banner.
-  if (plan.clarifyingQuestion) {
+  if (clarifyingQuestion) {
     await db.insert(courseMessagesTable).values({
       courseId: course.id,
       role: "assistant",
-      content: plan.clarifyingQuestion,
+      content: clarifyingQuestion,
       kind: "clarifying_question",
-      options: plan.clarifyingOptions,
+      options: clarifyingOptions,
     });
   }
 
@@ -133,8 +141,8 @@ router.post("/courses", requireAuth, enforceCourseQuota, enforceAiQuota, async (
     inferredAudienceLevel: plan.inferredAudienceLevel,
     inferredCourseLength: plan.inferredCourseLength,
     inferredStyle: plan.inferredStyle,
-    clarifyingQuestion: plan.clarifyingQuestion,
-    clarifyingOptions: plan.clarifyingOptions,
+    clarifyingQuestion,
+    clarifyingOptions,
   });
 });
 
@@ -225,6 +233,131 @@ router.delete("/courses/:id", requireAuth, async (req, res): Promise<void> => {
   res.sendStatus(204);
 });
 
+/**
+ * Drives the per-module generation loop. Used by both the initial
+ * `POST /courses/:id/generate` and `POST /courses/:id/resume-generation`.
+ * Iterates only over modules whose status is NOT `ready`/`edited`, so
+ * resuming after a clarifying-question pause naturally picks up where it
+ * left off without re-doing work.
+ *
+ * On a clarifying question from the model:
+ *   - persists the question + options on the course
+ *   - inserts an assistant chat message with the chips
+ *   - emits a `clarifying-question` SSE event
+ *   - **breaks the loop** so the frontend can collect an answer
+ * The course remains in `generating` status while paused so the SSE
+ * connection stays open and the cancel button still works. The
+ * `resume-generation` endpoint re-enters this function with the recorded
+ * answer appended to the course brief.
+ */
+async function runGenerationLoop(opts: {
+  courseId: string;
+  userId: string;
+  tone: string;
+}): Promise<void> {
+  const { courseId, userId, tone } = opts;
+  const [course] = await db.select().from(coursesTable).where(eq(coursesTable.id, courseId));
+  if (!course) return;
+  const brief = course.courseBrief as Record<string, unknown>;
+  const outcomes = (brief.learningOutcomes as string[]) || [];
+  const audienceLevel = (brief.audienceLevel as string) || "beginner";
+
+  const modules = await db.select().from(modulesTable).where(eq(modulesTable.courseId, courseId)).orderBy(asc(modulesTable.sortOrder));
+  const remaining = modules.filter(m => m.status !== "ready" && m.status !== "edited");
+
+  for (const mod of remaining) {
+    if (shouldAbort(courseId)) {
+      clearAbort(courseId);
+      await db.update(coursesTable).set({ status: "planning" }).where(eq(coursesTable.id, courseId));
+      publishGenerationEvent(courseId, { type: "cancelled" });
+      return;
+    }
+
+    try {
+      await db.update(modulesTable).set({ status: "generating" }).where(eq(modulesTable.id, mod.id));
+      publishGenerationEvent(courseId, { type: "module-update", moduleId: mod.id, status: "generating" });
+      const pages = await db.select().from(pagesTable).where(eq(pagesTable.moduleId, mod.id)).orderBy(asc(pagesTable.sortOrder));
+      const result = await generateModuleContent({
+        courseBrief: brief,
+        module: { title: mod.title, objective: mod.objective || "", pages: pages.map(p => p.title) },
+        outcomes,
+        audienceLevel,
+        tone,
+        userId,
+        courseId,
+      });
+
+      if (result.kind === "clarifying_question") {
+        // Pause: revert the in-progress module so the resume picks it up
+        // again, persist the question, and break out of the loop.
+        await db.update(modulesTable).set({ status: "queued" }).where(eq(modulesTable.id, mod.id));
+        publishGenerationEvent(courseId, { type: "module-update", moduleId: mod.id, status: "queued" });
+        await db.update(coursesTable)
+          .set({
+            pendingClarifyingQuestion: result.question,
+            pendingClarifyingOptions: result.options,
+          })
+          .where(eq(coursesTable.id, courseId));
+        await db.insert(courseMessagesTable).values({
+          courseId,
+          role: "assistant",
+          content: result.question,
+          kind: "clarifying_question",
+          options: result.options,
+        });
+        publishGenerationEvent(courseId, {
+          type: "clarifying-question",
+          question: result.question,
+          options: result.options,
+        });
+        return;
+      }
+
+      const generatedPages = result.pages;
+      for (let pi = 0; pi < generatedPages.length; pi++) {
+        const genPage = generatedPages[pi];
+        const matchingPage = pages.find(p => p.title === genPage.title) || pages[pi];
+        if (!matchingPage) continue;
+        // Emit per-page progress before writing blocks so the UI updates immediately.
+        // Use the planned page count (pages.length) as the denominator so the
+        // X/Y fraction stays stable even when the model over/under-returns pages.
+        publishGenerationEvent(courseId, {
+          type: "page-update",
+          moduleId: mod.id,
+          pageIndex: pi + 1,
+          pageCount: pages.length || generatedPages.length,
+          pageTitle: genPage.title,
+        });
+        for (let i = 0; i < genPage.blocks.length; i++) {
+          const block = genPage.blocks[i];
+          await db.insert(blocksTable).values({
+            pageId: matchingPage.id,
+            type: block.type,
+            content: block.content,
+            sortOrder: i,
+          });
+        }
+      }
+
+      await db.update(modulesTable).set({ status: "ready" }).where(eq(modulesTable.id, mod.id));
+      publishGenerationEvent(courseId, { type: "module-update", moduleId: mod.id, status: "ready" });
+    } catch (err) {
+      await db.update(modulesTable).set({ status: "queued" }).where(eq(modulesTable.id, mod.id));
+      publishGenerationEvent(courseId, { type: "module-update", moduleId: mod.id, status: "queued" });
+    }
+  }
+  // Check abort one final time: user may have cancelled while the last module was generating.
+  if (shouldAbort(courseId)) {
+    clearAbort(courseId);
+    await db.update(coursesTable).set({ status: "planning" }).where(eq(coursesTable.id, courseId));
+    publishGenerationEvent(courseId, { type: "cancelled" });
+    return;
+  }
+  await db.update(coursesTable).set({ status: "review" }).where(eq(coursesTable.id, courseId));
+  await snapshotCourse({ courseId, userId, label: "Modules generated" });
+  publishGenerationEvent(courseId, { type: "complete" });
+}
+
 router.post("/courses/:id/generate", requireAuth, enforceAiQuota, async (req, res): Promise<void> => {
   const userId = (req as unknown as AuthReq).userId;
   const id = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
@@ -235,14 +368,16 @@ router.post("/courses/:id/generate", requireAuth, enforceAiQuota, async (req, re
   }
 
   const { tone } = req.body;
-
-  await db.update(coursesTable).set({ status: "generating" }).where(eq(coursesTable.id, id));
-
   const modules = await db.select().from(modulesTable).where(eq(modulesTable.courseId, id)).orderBy(asc(modulesTable.sortOrder));
 
-  const brief = course.courseBrief as Record<string, unknown>;
-  const outcomes = (brief.learningOutcomes as string[]) || [];
-  const audienceLevel = (brief.audienceLevel as string) || "beginner";
+  // Acquire the per-course lock BEFORE we mutate course.status so a
+  // simultaneous `generate` doesn't race past us.
+  if (!tryAcquireGenerationLock(id)) {
+    res.status(409).json({ error: "Generation already in progress for this course" });
+    return;
+  }
+
+  await db.update(coursesTable).set({ status: "generating" }).where(eq(coursesTable.id, id));
 
   res.json({
     courseId: id,
@@ -254,93 +389,116 @@ router.post("/courses/:id/generate", requireAuth, enforceAiQuota, async (req, re
   // Clear any stale abort flag from a previous cancelled run.
   clearAbort(id);
 
-  setImmediate(async () => {
-    for (const mod of modules) {
-      // Check for cancellation before starting each new module.
-      if (shouldAbort(id)) {
-        clearAbort(id);
-        await db.update(coursesTable).set({ status: "planning" }).where(eq(coursesTable.id, id));
+  setImmediate(() => {
+    runGenerationLoop({ courseId: id, userId, tone: tone || "professional" })
+      .catch(() => {
+        // Loop swallows per-module errors already; this guard catches anything
+        // that escapes (e.g. a fatal DB error). Surface as a cancelled state so
+        // the UI doesn't spin forever.
         publishGenerationEvent(id, { type: "cancelled" });
-        return;
-      }
+        void db.update(coursesTable).set({ status: "planning" }).where(eq(coursesTable.id, id));
+      })
+      .finally(() => {
+        // Release the lock UNLESS the loop paused on a clarifying question —
+        // in that case the course still has `pendingClarifyingQuestion` set
+        // and the resume endpoint needs to take over. We detect the paused
+        // case by re-reading the row.
+        void releaseLockIfNotPaused(id);
+      });
+  });
+});
 
-      try {
-        await db.update(modulesTable).set({ status: "generating" }).where(eq(modulesTable.id, mod.id));
-        publishGenerationEvent(id, { type: "module-update", moduleId: mod.id, status: "generating" });
-        const pages = await db.select().from(pagesTable).where(eq(pagesTable.moduleId, mod.id)).orderBy(asc(pagesTable.sortOrder));
-        const result = await generateModuleContent({
-          courseBrief: brief,
-          module: { title: mod.title, objective: mod.objective || "", pages: pages.map(p => p.title) },
-          outcomes,
-          audienceLevel,
-          tone: tone || "professional",
-          userId,
-          courseId: id,
-        });
-        const generatedPages = result.pages;
-        if (result.clarifyingQuestion) {
-          await db.update(coursesTable)
-            .set({
-              pendingClarifyingQuestion: result.clarifyingQuestion,
-              pendingClarifyingOptions: result.clarifyingOptions,
-            })
-            .where(eq(coursesTable.id, id));
-          await db.insert(courseMessagesTable).values({
-            courseId: id,
-            role: "assistant",
-            content: result.clarifyingQuestion,
-            kind: "clarifying_question",
-            options: result.clarifyingOptions,
-          });
-          publishGenerationEvent(id, {
-            type: "clarifying-question",
-            question: result.clarifyingQuestion,
-            options: result.clarifyingOptions,
-          });
-        }
+/** Releases the generation lock unless the course is paused on a clarifying question. */
+async function releaseLockIfNotPaused(courseId: string): Promise<void> {
+  try {
+    const [row] = await db.select({ q: coursesTable.pendingClarifyingQuestion }).from(coursesTable).where(eq(coursesTable.id, courseId));
+    if (!row?.q) releaseGenerationLock(courseId);
+  } catch {
+    // If the read fails, release the lock to avoid a permanently stuck course.
+    releaseGenerationLock(courseId);
+  }
+}
 
-        for (let pi = 0; pi < generatedPages.length; pi++) {
-          const genPage = generatedPages[pi];
-          const matchingPage = pages.find(p => p.title === genPage.title) || pages[pi];
-          if (!matchingPage) continue;
-          // Emit per-page progress before writing blocks so the UI updates immediately.
-          // Use the planned page count (pages.length) as the denominator so the
-          // X/Y fraction stays stable even when the model over/under-returns pages.
-          publishGenerationEvent(id, {
-            type: "page-update",
-            moduleId: mod.id,
-            pageIndex: pi + 1,
-            pageCount: pages.length || generatedPages.length,
-            pageTitle: genPage.title,
-          });
-          for (let i = 0; i < genPage.blocks.length; i++) {
-            const block = genPage.blocks[i];
-            await db.insert(blocksTable).values({
-              pageId: matchingPage.id,
-              type: block.type,
-              content: block.content,
-              sortOrder: i,
-            });
-          }
-        }
+/**
+ * Resume a generation that paused on a clarifying question. Records the
+ * user's answer in the chat thread + appends it to the course brief so the
+ * model has it on the next attempt, clears the pending question, and
+ * re-enters the loop. Safe to call only when there's a pending question.
+ */
+router.post("/courses/:id/resume-generation", requireAuth, enforceAiQuota, async (req, res): Promise<void> => {
+  const userId = (req as unknown as AuthReq).userId;
+  const id = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
+  const [course] = await db.select().from(coursesTable).where(and(eq(coursesTable.id, id), eq(coursesTable.userId, userId)));
+  if (!course) {
+    res.status(404).json({ error: "Course not found" });
+    return;
+  }
+  if (!course.pendingClarifyingQuestion) {
+    res.status(409).json({ error: "No pending clarifying question to resume from" });
+    return;
+  }
+  const { answer, tone } = req.body as { answer?: string; tone?: string };
+  const trimmed = typeof answer === "string" ? answer.trim() : "";
+  if (!trimmed) {
+    res.status(400).json({ error: "answer is required" });
+    return;
+  }
 
-        await db.update(modulesTable).set({ status: "ready" }).where(eq(modulesTable.id, mod.id));
-        publishGenerationEvent(id, { type: "module-update", moduleId: mod.id, status: "ready" });
-      } catch (err) {
-        await db.update(modulesTable).set({ status: "queued" }).where(eq(modulesTable.id, mod.id));
-        publishGenerationEvent(id, { type: "module-update", moduleId: mod.id, status: "queued" });
-      }
-    }
-    // Check abort one final time: user may have cancelled while the last module was generating.
-    if (shouldAbort(id)) {
-      clearAbort(id);
-      await db.update(coursesTable).set({ status: "planning" }).where(eq(coursesTable.id, id));
-      publishGenerationEvent(id, { type: "cancelled" });
-      return;
-    }
-    await db.update(coursesTable).set({ status: "review" }).where(eq(coursesTable.id, id));
-    await snapshotCourse({ courseId: id, userId, label: "Modules generated" });
-    publishGenerationEvent(id, { type: "complete" });
+  // The initial `generate` call holds the lock across the pause; we hand off
+  // ownership here. If a stale lock from a different process state is held,
+  // release-then-acquire serialises any double-resume requests onto a single
+  // loop invocation. (Two simultaneous resumes will see the second 409 below
+  // because pendingClarifyingQuestion has already been cleared by the first.)
+  releaseGenerationLock(id);
+  if (!tryAcquireGenerationLock(id)) {
+    res.status(409).json({ error: "Generation already in progress for this course" });
+    return;
+  }
+
+  // Persist the answer in the chat thread and on the course brief so future
+  // model calls see it as part of the persistent course memory.
+  await db.insert(courseMessagesTable).values({
+    courseId: id,
+    role: "user",
+    content: trimmed,
+    kind: "chat",
+  });
+  const brief = (course.courseBrief as Record<string, unknown>) ?? {};
+  const prevAnswers = Array.isArray((brief as { clarifyingAnswers?: unknown }).clarifyingAnswers)
+    ? ((brief as { clarifyingAnswers?: unknown[] }).clarifyingAnswers as { question: string; answer: string }[])
+    : [];
+  const updatedBrief: Record<string, unknown> = {
+    ...brief,
+    clarifyingAnswers: [
+      ...prevAnswers,
+      { question: course.pendingClarifyingQuestion, answer: trimmed },
+    ],
+  };
+  await db.update(coursesTable)
+    .set({
+      pendingClarifyingQuestion: null,
+      pendingClarifyingOptions: null,
+      courseBrief: updatedBrief,
+      status: "generating",
+    })
+    .where(eq(coursesTable.id, id));
+
+  res.json({ ok: true });
+
+  clearAbort(id);
+  setImmediate(() => {
+    runGenerationLoop({
+      courseId: id,
+      userId,
+      tone: tone || (updatedBrief.recommendedTone as string | undefined) || "professional",
+    })
+      .catch(() => {
+        publishGenerationEvent(id, { type: "cancelled" });
+        void db.update(coursesTable).set({ status: "planning" }).where(eq(coursesTable.id, id));
+      })
+      .finally(() => {
+        void releaseLockIfNotPaused(id);
+      });
   });
 });
 
@@ -358,6 +516,18 @@ router.post("/courses/:id/cancel-generation", requireAuth, async (req, res): Pro
     return;
   }
   requestAbort(id);
+  // If the loop is paused on a clarifying question (no live iteration to
+  // observe the abort flag), there's no `.finally` to release the lock.
+  // Proactively release it here, clear the pending question + options, and
+  // flip status back to "planning" so the UI exits the waiting state.
+  if (course.pendingClarifyingQuestion) {
+    await db.update(coursesTable)
+      .set({ status: "planning", pendingClarifyingQuestion: null, pendingClarifyingOptions: null })
+      .where(eq(coursesTable.id, id));
+    releaseGenerationLock(id);
+    clearAbort(id);
+    publishGenerationEvent(id, { type: "cancelled" });
+  }
   res.json({ ok: true });
 });
 
@@ -508,7 +678,7 @@ router.post("/courses/:id/refine-plan", requireAuth, enforceAiQuota, async (req,
     return { title: m.title, objective: m.objective || "", pages: pages.map(p => ({ title: p.title, description: "" })) };
   }));
 
-  const refined = await refineCoursePlan({
+  const refineResult = await refineCoursePlan({
     courseBrief: brief,
     currentPlan: {
       title: course.title,
@@ -524,8 +694,11 @@ router.post("/courses/:id/refine-plan", requireAuth, enforceAiQuota, async (req,
   });
   await recordAiUsage(userId, "refine");
 
-  if (!refined.clarifyingQuestion) {
-    // Apply changes: update title/description, learningOutcomes in brief, replace modules/pages.
+  // Tagged-union normalisation. Refine never produces a partial plan when
+  // it asks for clarification (per the prompt), so we either apply changes
+  // or only persist the question.
+  if (refineResult.kind === "result") {
+    const refined = refineResult.refined;
     const newBrief = { ...brief, title: refined.title, description: refined.description, learningOutcomes: refined.learningOutcomes, recommendedTone: refined.recommendedTone };
     await db.update(coursesTable).set({ title: refined.title, description: refined.description, courseBrief: newBrief }).where(eq(coursesTable.id, id));
     await db.delete(modulesTable).where(eq(modulesTable.courseId, id));
@@ -537,33 +710,47 @@ router.post("/courses/:id/refine-plan", requireAuth, enforceAiQuota, async (req,
       }
     }
     await snapshotCourse({ courseId: id, userId, label: "Plan refined via chat" });
-  }
 
-  await db.insert(courseMessagesTable).values({
-    courseId: id,
-    role: "assistant",
-    content: refined.clarifyingQuestion ?? refined.assistantMessage,
-    kind: refined.clarifyingQuestion ? "clarifying_question" : "chat",
-    options: refined.clarifyingQuestion ? refined.clarifyingOptions : null,
-  });
-  if (refined.clarifyingQuestion) {
-    await db.update(coursesTable)
-      .set({
-        pendingClarifyingQuestion: refined.clarifyingQuestion,
-        pendingClarifyingOptions: refined.clarifyingOptions,
-      })
-      .where(eq(coursesTable.id, id));
-  } else {
+    await db.insert(courseMessagesTable).values({
+      courseId: id,
+      role: "assistant",
+      content: refined.assistantMessage,
+      kind: "chat",
+      options: null,
+    });
     await db.update(coursesTable)
       .set({ pendingClarifyingQuestion: null, pendingClarifyingOptions: null })
       .where(eq(coursesTable.id, id));
+
+    res.json({
+      ok: true,
+      assistantMessage: refined.assistantMessage,
+      clarifyingQuestion: null,
+      clarifyingOptions: null,
+    });
+    return;
   }
+
+  // Clarifying-question branch: persist the question, surface chips.
+  await db.insert(courseMessagesTable).values({
+    courseId: id,
+    role: "assistant",
+    content: refineResult.question,
+    kind: "clarifying_question",
+    options: refineResult.options,
+  });
+  await db.update(coursesTable)
+    .set({
+      pendingClarifyingQuestion: refineResult.question,
+      pendingClarifyingOptions: refineResult.options,
+    })
+    .where(eq(coursesTable.id, id));
 
   res.json({
     ok: true,
-    assistantMessage: refined.assistantMessage,
-    clarifyingQuestion: refined.clarifyingQuestion,
-    clarifyingOptions: refined.clarifyingOptions,
+    assistantMessage: refineResult.assistantMessage,
+    clarifyingQuestion: refineResult.question,
+    clarifyingOptions: refineResult.options,
   });
 });
 

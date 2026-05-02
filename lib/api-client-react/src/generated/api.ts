@@ -45,6 +45,8 @@ import type {
   RefinePlanRequest,
   RefinePlanResult,
   RestoreCourseVersion200,
+  ResumeGeneration200,
+  ResumeGenerationRequest,
   RewriteBlockRequest,
   RewriteBlockResult,
   TrackEventRequest,
@@ -962,6 +964,98 @@ export const useRefinePlan = <
   TContext
 > => {
   return useMutation(getRefinePlanMutationOptions(options));
+};
+
+/**
+ * When the AI returns a clarifying question during module generation, the
+loop pauses with the question persisted on the course. Call this
+endpoint with the user's answer to record it on the course brief and
+re-enter the generation loop where it left off.
+
+ * @summary Resume a paused generation by answering the pending clarifying question
+ */
+export const getResumeGenerationUrl = (id: string) => {
+  return `/api/courses/${id}/resume-generation`;
+};
+
+export const resumeGeneration = async (
+  id: string,
+  resumeGenerationRequest: ResumeGenerationRequest,
+  options?: RequestInit,
+): Promise<ResumeGeneration200> => {
+  return customFetch<ResumeGeneration200>(getResumeGenerationUrl(id), {
+    ...options,
+    method: "POST",
+    headers: { "Content-Type": "application/json", ...options?.headers },
+    body: JSON.stringify(resumeGenerationRequest),
+  });
+};
+
+export const getResumeGenerationMutationOptions = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof resumeGeneration>>,
+    TError,
+    { id: string; data: BodyType<ResumeGenerationRequest> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof resumeGeneration>>,
+  TError,
+  { id: string; data: BodyType<ResumeGenerationRequest> },
+  TContext
+> => {
+  const mutationKey = ["resumeGeneration"];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof resumeGeneration>>,
+    { id: string; data: BodyType<ResumeGenerationRequest> }
+  > = (props) => {
+    const { id, data } = props ?? {};
+
+    return resumeGeneration(id, data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type ResumeGenerationMutationResult = NonNullable<
+  Awaited<ReturnType<typeof resumeGeneration>>
+>;
+export type ResumeGenerationMutationBody = BodyType<ResumeGenerationRequest>;
+export type ResumeGenerationMutationError = ErrorType<unknown>;
+
+/**
+ * @summary Resume a paused generation by answering the pending clarifying question
+ */
+export const useResumeGeneration = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof resumeGeneration>>,
+    TError,
+    { id: string; data: BodyType<ResumeGenerationRequest> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationResult<
+  Awaited<ReturnType<typeof resumeGeneration>>,
+  TError,
+  { id: string; data: BodyType<ResumeGenerationRequest> },
+  TContext
+> => {
+  return useMutation(getResumeGenerationMutationOptions(options));
 };
 
 /**
