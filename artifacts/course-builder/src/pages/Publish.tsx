@@ -64,7 +64,20 @@ export default function Publish() {
       return;
     }
     const isFirstExport = !!currentUser && !currentUser.onboardingCompletedAt;
-    window.location.href = `${apiBase}/api/courses/${id}/export-scorm`;
+    // Trigger the download via a synthetic anchor click rather than
+    // assigning window.location.href. The server returns the file with
+    // Content-Disposition: attachment, so a navigation would normally
+    // be intercepted as a download — but some browsers (and ad blockers
+    // / extensions) will replace the page anyway, which would unmount
+    // this component before the success toast renders. A click on an
+    // <a download> never replaces the current page.
+    const a = document.createElement("a");
+    a.href = `${apiBase}/api/courses/${id}/export-scorm`;
+    a.rel = "noopener";
+    a.setAttribute("download", "");
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
     if (isFirstExport) {
       toast({
         title: "Your first course is live!",
