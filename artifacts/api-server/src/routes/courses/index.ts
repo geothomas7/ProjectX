@@ -30,6 +30,7 @@ router.get("/courses", requireAuth, async (req, res): Promise<void> => {
     courseBrief: c.courseBrief,
     courseHealth: c.courseHealth,
     pendingClarifyingQuestion: c.pendingClarifyingQuestion,
+    pendingClarifyingOptions: c.pendingClarifyingOptions,
     createdAt: c.createdAt,
     updatedAt: c.updatedAt,
     publishedAt: c.publishedAt,
@@ -71,7 +72,21 @@ router.post("/courses", requireAuth, enforceCourseQuota, enforceAiQuota, async (
     courseBrief,
     template: "professional",
     pendingClarifyingQuestion: plan.clarifyingQuestion,
+    pendingClarifyingOptions: plan.clarifyingOptions,
   }).returning();
+
+  // Seed the chat thread with the clarifying question (with chip options)
+  // so the Plan page renders chips inline with the conversation, not just
+  // in the top banner.
+  if (plan.clarifyingQuestion) {
+    await db.insert(courseMessagesTable).values({
+      courseId: course.id,
+      role: "assistant",
+      content: plan.clarifyingQuestion,
+      kind: "clarifying_question",
+      options: plan.clarifyingOptions,
+    });
+  }
 
   const moduleIds: string[] = [];
   for (let i = 0; i < plan.modules.length; i++) {
@@ -119,6 +134,7 @@ router.post("/courses", requireAuth, enforceCourseQuota, enforceAiQuota, async (
     inferredCourseLength: plan.inferredCourseLength,
     inferredStyle: plan.inferredStyle,
     clarifyingQuestion: plan.clarifyingQuestion,
+    clarifyingOptions: plan.clarifyingOptions,
   });
 });
 
@@ -153,6 +169,7 @@ router.get("/courses/:id", requireAuth, async (req, res): Promise<void> => {
     courseBrief: course.courseBrief,
     courseHealth: course.courseHealth,
     pendingClarifyingQuestion: course.pendingClarifyingQuestion,
+    pendingClarifyingOptions: course.pendingClarifyingOptions,
     createdAt: course.createdAt,
     updatedAt: course.updatedAt,
     publishedAt: course.publishedAt,
@@ -189,6 +206,7 @@ router.patch("/courses/:id", requireAuth, async (req, res): Promise<void> => {
     courseBrief: updated.courseBrief,
     courseHealth: updated.courseHealth,
     pendingClarifyingQuestion: updated.pendingClarifyingQuestion,
+    pendingClarifyingOptions: updated.pendingClarifyingOptions,
     createdAt: updated.createdAt,
     updatedAt: updated.updatedAt,
     publishedAt: updated.publishedAt,
@@ -261,9 +279,24 @@ router.post("/courses/:id/generate", requireAuth, enforceAiQuota, async (req, re
         });
         const generatedPages = result.pages;
         if (result.clarifyingQuestion) {
-          await db.update(coursesTable).set({ pendingClarifyingQuestion: result.clarifyingQuestion }).where(eq(coursesTable.id, id));
-          await db.insert(courseMessagesTable).values({ courseId: id, role: "assistant", content: result.clarifyingQuestion, kind: "clarifying_question" });
-          publishGenerationEvent(id, { type: "clarifying-question", question: result.clarifyingQuestion });
+          await db.update(coursesTable)
+            .set({
+              pendingClarifyingQuestion: result.clarifyingQuestion,
+              pendingClarifyingOptions: result.clarifyingOptions,
+            })
+            .where(eq(coursesTable.id, id));
+          await db.insert(courseMessagesTable).values({
+            courseId: id,
+            role: "assistant",
+            content: result.clarifyingQuestion,
+            kind: "clarifying_question",
+            options: result.clarifyingOptions,
+          });
+          publishGenerationEvent(id, {
+            type: "clarifying-question",
+            question: result.clarifyingQuestion,
+            options: result.clarifyingOptions,
+          });
         }
 
         for (let pi = 0; pi < generatedPages.length; pi++) {
@@ -354,6 +387,7 @@ router.get("/courses/:id/generate-events", requireAuth, async (req, res): Promis
       type: "snapshot",
       modules: initialModules,
       pendingClarifyingQuestion: course.pendingClarifyingQuestion,
+      pendingClarifyingOptions: course.pendingClarifyingOptions,
     })}\n\n`,
   );
 
@@ -440,9 +474,18 @@ router.post("/courses/:id/messages", requireAuth, async (req, res): Promise<void
   const id = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
   const [course] = await db.select().from(coursesTable).where(and(eq(coursesTable.id, id), eq(coursesTable.userId, userId)));
   if (!course) { res.status(404).json({ error: "Course not found" }); return; }
-  const { role, content, kind } = req.body;
+  const { role, content, kind, options } = req.body;
   if (!role || !content) { res.status(400).json({ error: "role and content are required" }); return; }
-  const [msg] = await db.insert(courseMessagesTable).values({ courseId: id, role, content, kind: kind || "chat" }).returning();
+  const sanitizedOptions = Array.isArray(options)
+    ? options.filter((s): s is string => typeof s === "string").slice(0, 4)
+    : null;
+  const [msg] = await db.insert(courseMessagesTable).values({
+    courseId: id,
+    role,
+    content,
+    kind: kind || "chat",
+    options: sanitizedOptions && sanitizedOptions.length > 0 ? sanitizedOptions : null,
+  }).returning();
   res.json(msg);
 });
 
@@ -496,14 +539,32 @@ router.post("/courses/:id/refine-plan", requireAuth, enforceAiQuota, async (req,
     await snapshotCourse({ courseId: id, userId, label: "Plan refined via chat" });
   }
 
-  await db.insert(courseMessagesTable).values({ courseId: id, role: "assistant", content: refined.assistantMessage, kind: refined.clarifyingQuestion ? "clarifying_question" : "chat" });
+  await db.insert(courseMessagesTable).values({
+    courseId: id,
+    role: "assistant",
+    content: refined.clarifyingQuestion ?? refined.assistantMessage,
+    kind: refined.clarifyingQuestion ? "clarifying_question" : "chat",
+    options: refined.clarifyingQuestion ? refined.clarifyingOptions : null,
+  });
   if (refined.clarifyingQuestion) {
-    await db.update(coursesTable).set({ pendingClarifyingQuestion: refined.clarifyingQuestion }).where(eq(coursesTable.id, id));
+    await db.update(coursesTable)
+      .set({
+        pendingClarifyingQuestion: refined.clarifyingQuestion,
+        pendingClarifyingOptions: refined.clarifyingOptions,
+      })
+      .where(eq(coursesTable.id, id));
   } else {
-    await db.update(coursesTable).set({ pendingClarifyingQuestion: null }).where(eq(coursesTable.id, id));
+    await db.update(coursesTable)
+      .set({ pendingClarifyingQuestion: null, pendingClarifyingOptions: null })
+      .where(eq(coursesTable.id, id));
   }
 
-  res.json({ ok: true, assistantMessage: refined.assistantMessage, clarifyingQuestion: refined.clarifyingQuestion });
+  res.json({
+    ok: true,
+    assistantMessage: refined.assistantMessage,
+    clarifyingQuestion: refined.clarifyingQuestion,
+    clarifyingOptions: refined.clarifyingOptions,
+  });
 });
 
 // === Versions ===

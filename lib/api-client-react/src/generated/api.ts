@@ -45,6 +45,8 @@ import type {
   RefinePlanRequest,
   RefinePlanResult,
   RestoreCourseVersion200,
+  RewriteBlockRequest,
+  RewriteBlockResult,
   TrackEventRequest,
   UpdateBlockRequest,
   UpdateCourseRequest,
@@ -2873,6 +2875,93 @@ export const useDeleteBlock = <
   TContext
 > => {
   return useMutation(getDeleteBlockMutationOptions(options));
+};
+
+/**
+ * @summary AI-rewrite a single block (or surface a clarifying question)
+ */
+export const getRewriteBlockUrl = (blockId: string) => {
+  return `/api/blocks/${blockId}/rewrite`;
+};
+
+export const rewriteBlock = async (
+  blockId: string,
+  rewriteBlockRequest: RewriteBlockRequest,
+  options?: RequestInit,
+): Promise<RewriteBlockResult> => {
+  return customFetch<RewriteBlockResult>(getRewriteBlockUrl(blockId), {
+    ...options,
+    method: "POST",
+    headers: { "Content-Type": "application/json", ...options?.headers },
+    body: JSON.stringify(rewriteBlockRequest),
+  });
+};
+
+export const getRewriteBlockMutationOptions = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof rewriteBlock>>,
+    TError,
+    { blockId: string; data: BodyType<RewriteBlockRequest> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof rewriteBlock>>,
+  TError,
+  { blockId: string; data: BodyType<RewriteBlockRequest> },
+  TContext
+> => {
+  const mutationKey = ["rewriteBlock"];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof rewriteBlock>>,
+    { blockId: string; data: BodyType<RewriteBlockRequest> }
+  > = (props) => {
+    const { blockId, data } = props ?? {};
+
+    return rewriteBlock(blockId, data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type RewriteBlockMutationResult = NonNullable<
+  Awaited<ReturnType<typeof rewriteBlock>>
+>;
+export type RewriteBlockMutationBody = BodyType<RewriteBlockRequest>;
+export type RewriteBlockMutationError = ErrorType<unknown>;
+
+/**
+ * @summary AI-rewrite a single block (or surface a clarifying question)
+ */
+export const useRewriteBlock = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof rewriteBlock>>,
+    TError,
+    { blockId: string; data: BodyType<RewriteBlockRequest> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationResult<
+  Awaited<ReturnType<typeof rewriteBlock>>,
+  TError,
+  { blockId: string; data: BodyType<RewriteBlockRequest> },
+  TContext
+> => {
+  return useMutation(getRewriteBlockMutationOptions(options));
 };
 
 /**

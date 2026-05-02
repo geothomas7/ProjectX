@@ -22,6 +22,11 @@ export interface Course {
   courseHealth?: CourseCourseHealth;
   /** @nullable */
   pendingClarifyingQuestion?: string | null;
+  /**
+   * Suggested chip answers for `pendingClarifyingQuestion` (2–4 short options). Null when no question is pending or when the model offered freeform-only.
+   * @nullable
+   */
+  pendingClarifyingOptions?: string[] | null;
   createdAt: string;
   updatedAt: string;
   /** @nullable */

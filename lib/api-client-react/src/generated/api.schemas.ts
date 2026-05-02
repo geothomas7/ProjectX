@@ -62,6 +62,11 @@ export interface Course {
   courseHealth?: CourseCourseHealth;
   /** @nullable */
   pendingClarifyingQuestion?: string | null;
+  /**
+   * Suggested chip answers for `pendingClarifyingQuestion` (2–4 short options). Null when no question is pending or when the model offered freeform-only.
+   * @nullable
+   */
+  pendingClarifyingOptions?: string[] | null;
   createdAt: string;
   updatedAt: string;
   /** @nullable */
@@ -134,6 +139,11 @@ export interface CourseWithModules {
   courseHealth?: CourseWithModulesCourseHealth;
   /** @nullable */
   pendingClarifyingQuestion?: string | null;
+  /**
+   * Suggested chip answers for `pendingClarifyingQuestion`.
+   * @nullable
+   */
+  pendingClarifyingOptions?: string[] | null;
   createdAt: string;
   updatedAt: string;
   /** @nullable */
@@ -374,6 +384,11 @@ export interface CourseMessage {
   role: CourseMessageRole;
   content: string;
   kind: CourseMessageKind;
+  /**
+   * Suggested chip answers when `kind` is `clarifying_question`. Null otherwise (or when the model offered freeform-only).
+   * @nullable
+   */
+  options?: string[] | null;
   createdAt: string;
 }
 
@@ -399,6 +414,8 @@ export interface CreateCourseMessageRequest {
   role: CreateCourseMessageRequestRole;
   content: string;
   kind?: CreateCourseMessageRequestKind;
+  /** @nullable */
+  options?: string[] | null;
 }
 
 export interface RefinePlanRequest {
@@ -410,6 +427,31 @@ export interface RefinePlanResult {
   assistantMessage: string;
   /** @nullable */
   clarifyingQuestion?: string | null;
+  /** @nullable */
+  clarifyingOptions?: string[] | null;
+}
+
+export interface RewriteBlockRequest {
+  instruction: string;
+}
+
+export type RewriteBlockResultKind =
+  (typeof RewriteBlockResultKind)[keyof typeof RewriteBlockResultKind];
+
+export const RewriteBlockResultKind = {
+  result: "result",
+  clarifying_question: "clarifying_question",
+} as const;
+
+/**
+ * Tagged-union result. When `kind` is `result`, `block` holds the updated block. When `kind` is `clarifying_question`, the model needs more info before it can rewrite.
+ */
+export interface RewriteBlockResult {
+  kind: RewriteBlockResultKind;
+  block?: Block;
+  question?: string;
+  /** @nullable */
+  options?: string[] | null;
 }
 
 /**

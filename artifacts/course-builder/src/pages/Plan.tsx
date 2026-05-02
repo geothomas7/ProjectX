@@ -12,6 +12,7 @@ import { useState, useEffect, useRef } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { getGetCourseQueryKey, getListCourseMessagesQueryKey, getListCourseVersionsQueryKey } from "@workspace/api-client-react";
 import { useDocumentTitle } from "@/hooks/use-document-title";
+import { ClarifyingChips } from "@/components/ClarifyingChips";
 
 interface LocalModule {
   id: string;
@@ -168,10 +169,9 @@ export default function Plan() {
     setExpandedModules(prev => new Set([...prev, tempId]));
   };
 
-  const handleSendChat = async () => {
-    if (!chatInput.trim() || refinePlan.isPending) return;
-    const message = chatInput.trim();
-    setChatInput("");
+  const sendChatMessage = async (raw: string) => {
+    const message = raw.trim();
+    if (!message || refinePlan.isPending) return;
     try {
       await refinePlan.mutateAsync({ id, data: { message } });
       await Promise.all([
@@ -181,6 +181,21 @@ export default function Plan() {
     } catch (err: unknown) {
       toast({ title: "Refinement failed", description: err instanceof Error ? err.message : "Unknown error", variant: "destructive" });
     }
+  };
+
+  const handleSendChat = async () => {
+    if (!chatInput.trim() || refinePlan.isPending) return;
+    const message = chatInput.trim();
+    setChatInput("");
+    await sendChatMessage(message);
+  };
+
+  // Clicking a chip is identical to typing the chip text and hitting send —
+  // it goes through the same refine-plan path so the AI sees a real user
+  // message in the thread.
+  const handlePickChip = (option: string) => {
+    if (refinePlan.isPending) return;
+    void sendChatMessage(option);
   };
 
   const handleApprove = async () => {
@@ -294,6 +309,7 @@ export default function Plan() {
 
   const isPending = isSaving || generateCourse.isPending;
   const pendingClarifying = course.pendingClarifyingQuestion;
+  const pendingClarifyingOptions = course.pendingClarifyingOptions ?? null;
 
   return (
     <div className="min-h-screen flex flex-col bg-surface pb-44 sm:pb-32">
@@ -331,10 +347,17 @@ export default function Plan() {
 
         {/* Pending clarifying question */}
         {pendingClarifying && (
-          <div className="rounded-lg border border-amber-300 bg-amber-50 p-4 text-sm" data-testid="banner-clarifying" role="alert">
-            <div className="font-semibold text-amber-900 mb-1">A quick question before continuing</div>
+          <div className="rounded-lg border border-amber-300 bg-amber-50 p-4 text-sm space-y-2" data-testid="banner-clarifying" role="alert">
+            <div className="font-semibold text-amber-900">A quick question before continuing</div>
             <div className="text-amber-800">{pendingClarifying}</div>
-            <div className="text-xs text-amber-700 mt-2">Answer below in the chat to continue.</div>
+            <ClarifyingChips
+              options={pendingClarifyingOptions}
+              onPick={handlePickChip}
+              disabled={refinePlan.isPending}
+              ariaLabel="Suggested answers to clarifying question"
+              testIdPrefix="chip-banner-clarifying"
+            />
+            <div className="text-xs text-amber-700">Tap a chip above or answer in the chat to continue.</div>
           </div>
         )}
 
@@ -345,13 +368,31 @@ export default function Plan() {
               <CardTitle className="text-base">Refinement Conversation</CardTitle>
             </CardHeader>
             <CardContent className="space-y-3">
-              {messages.map((m) => (
-                <div key={m.id} className={`flex ${m.role === "user" ? "justify-end" : "justify-start"}`}>
-                  <div className={`rounded-lg px-3 py-2 max-w-[80%] text-sm ${m.role === "user" ? "bg-primary text-primary-foreground" : m.kind === "clarifying_question" ? "bg-amber-100 border border-amber-300" : "bg-muted"}`}>
-                    {m.content}
+              {messages.map((m, idx) => {
+                const isLastClarifying =
+                  m.kind === "clarifying_question" &&
+                  m.role !== "user" &&
+                  idx === messages.length - 1;
+                return (
+                  <div key={m.id} className={`flex flex-col gap-1.5 ${m.role === "user" ? "items-end" : "items-start"}`}>
+                    <div className={`rounded-lg px-3 py-2 max-w-[80%] text-sm ${m.role === "user" ? "bg-primary text-primary-foreground" : m.kind === "clarifying_question" ? "bg-amber-100 border border-amber-300" : "bg-muted"}`}>
+                      {m.content}
+                    </div>
+                    {/* Only render chips on the most recent unanswered clarifying
+                        question — earlier ones in the history have already been
+                        responded to. */}
+                    {isLastClarifying && (
+                      <ClarifyingChips
+                        options={m.options ?? null}
+                        onPick={handlePickChip}
+                        disabled={refinePlan.isPending}
+                        ariaLabel="Suggested answers"
+                        testIdPrefix={`chip-thread-${m.id}`}
+                      />
+                    )}
                   </div>
-                </div>
-              ))}
+                );
+              })}
             </CardContent>
           </Card>
         )}

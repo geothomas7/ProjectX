@@ -14,5 +14,10 @@ export interface CourseMessage {
   role: CourseMessageRole;
   content: string;
   kind: CourseMessageKind;
+  /**
+   * Suggested chip answers when `kind` is `clarifying_question`. Null otherwise (or when the model offered freeform-only).
+   * @nullable
+   */
+  options?: string[] | null;
   createdAt: string;
 }

@@ -12,4 +12,6 @@ export interface CreateCourseMessageRequest {
   role: CreateCourseMessageRequestRole;
   content: string;
   kind?: CreateCourseMessageRequestKind;
+  /** @nullable */
+  options?: string[] | null;
 }

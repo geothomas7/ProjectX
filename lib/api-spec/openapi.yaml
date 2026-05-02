@@ -721,6 +721,31 @@ paths:
         "204":
           description: Deleted
 
+  /blocks/{blockId}/rewrite:
+    post:
+      operationId: rewriteBlock
+      tags: [blocks]
+      summary: AI-rewrite a single block (or surface a clarifying question)
+      parameters:
+        - name: blockId
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RewriteBlockRequest"
+      responses:
+        "200":
+          description: Either the rewritten block or a clarifying question.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RewriteBlockResult"
+
   /blocks/{blockId}/move:
     post:
       operationId: moveBlock
@@ -817,6 +842,11 @@ components:
           type: ["object", "null"]
         pendingClarifyingQuestion:
           type: ["string", "null"]
+        pendingClarifyingOptions:
+          type: ["array", "null"]
+          items:
+            type: string
+          description: Suggested chip answers for `pendingClarifyingQuestion` (2–4 short options). Null when no question is pending or when the model offered freeform-only.
         createdAt:
           type: string
         updatedAt:
@@ -849,6 +879,11 @@ components:
           type: ["object", "null"]
         pendingClarifyingQuestion:
           type: ["string", "null"]
+        pendingClarifyingOptions:
+          type: ["array", "null"]
+          items:
+            type: string
+          description: Suggested chip answers for `pendingClarifyingQuestion`.
         createdAt:
           type: string
         updatedAt:
@@ -1135,6 +1170,11 @@ components:
         kind:
           type: string
           enum: [chat, clarifying_question, system_event]
+        options:
+          type: ["array", "null"]
+          items:
+            type: string
+          description: Suggested chip answers when `kind` is `clarifying_question`. Null otherwise (or when the model offered freeform-only).
         createdAt:
           type: string
       required: [id, courseId, role, content, kind, createdAt]
@@ -1150,6 +1190,10 @@ components:
         kind:
           type: string
           enum: [chat, clarifying_question, system_event]
+        options:
+          type: ["array", "null"]
+          items:
+            type: string
       required: [role, content]
 
     RefinePlanRequest:
@@ -1168,7 +1212,35 @@ components:
           type: string
         clarifyingQuestion:
           type: ["string", "null"]
+        clarifyingOptions:
+          type: ["array", "null"]
+          items:
+            type: string
       required: [ok, assistantMessage]
+
+    RewriteBlockRequest:
+      type: object
+      properties:
+        instruction:
+          type: string
+      required: [instruction]
+
+    RewriteBlockResult:
+      type: object
+      description: Tagged-union result. When `kind` is `result`, `block` holds the updated block. When `kind` is `clarifying_question`, the model needs more info before it can rewrite.
+      properties:
+        kind:
+          type: string
+          enum: [result, clarifying_question]
+        block:
+          $ref: "#/components/schemas/Block"
+        question:
+          type: string
+        options:
+          type: ["array", "null"]
+          items:
+            type: string
+      required: [kind]
 
     CourseVersion:
       type: object

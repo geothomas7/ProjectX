@@ -6,12 +6,15 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Separator } from "@/components/ui/separator";
-import { ArrowUp, ArrowDown, Trash2, GripVertical, CheckSquare, PlayCircle, ChevronDown, ChevronUp, Video, Upload, Sparkles, Link as LinkIcon, Loader2, X } from "lucide-react";
+import { ArrowUp, ArrowDown, Trash2, GripVertical, CheckSquare, PlayCircle, ChevronDown, ChevronUp, Video, Upload, Sparkles, Link as LinkIcon, Loader2, X, Wand2 } from "lucide-react";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Label } from "@/components/ui/label";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { useToast } from "@/hooks/use-toast";
+import { useRewriteBlock } from "@workspace/api-client-react";
 import type { Block, BlockType } from "@workspace/api-client-react";
+import { ClarifyingChips } from "@/components/ClarifyingChips";
 import {
   asText, asCallout, asQuiz, asScenario, asAccordion, asImage, asVideo, getOptionText,
   type CalloutContent,
@@ -499,6 +502,155 @@ function VideoPlaceholder({ block }: { block: Block }) {
   );
 }
 
+/**
+ * Per-block "Improve with AI" popover. Posts to /blocks/:id/rewrite which
+ * either returns the rewritten content (we apply it via onUpdate) or a
+ * clarifying question with optional chips (we render them and re-fire the
+ * rewrite with "<original instruction>\n\nAnswer: <chip>" appended).
+ */
+function ImproveWithAi({ block, onUpdate }: { block: Block; onUpdate: EditorBlockProps["onUpdate"] }) {
+  const [open, setOpen] = useState(false);
+  const [instruction, setInstruction] = useState("");
+  const [pendingQuestion, setPendingQuestion] = useState<{ question: string; options: string[] | null } | null>(null);
+  const [followUp, setFollowUp] = useState("");
+  // The original instruction is preserved across a clarifying round-trip so
+  // the AI sees both halves of the conversation when we re-fire.
+  const originalInstructionRef = useRef("");
+  const rewrite = useRewriteBlock();
+  const { toast } = useToast();
+
+  const reset = () => {
+    setInstruction("");
+    setPendingQuestion(null);
+    setFollowUp("");
+    originalInstructionRef.current = "";
+  };
+
+  const fire = async (combinedInstruction: string) => {
+    try {
+      const res = await rewrite.mutateAsync({ blockId: block.id, data: { instruction: combinedInstruction } });
+      if (res.kind === "clarifying_question") {
+        setPendingQuestion({ question: res.question ?? "Could you clarify?", options: res.options ?? null });
+        return;
+      }
+      if (res.block?.content) {
+        onUpdate(block.id, res.block.content as Record<string, unknown>);
+        toast({ title: "Block rewritten", description: "Changes applied." });
+        reset();
+        setOpen(false);
+      }
+    } catch (err: unknown) {
+      toast({
+        title: "AI rewrite failed",
+        description: err instanceof Error ? err.message : "Unknown error",
+        variant: "destructive",
+      });
+    }
+  };
+
+  const handleSubmit = async () => {
+    const i = instruction.trim();
+    if (!i || rewrite.isPending) return;
+    originalInstructionRef.current = i;
+    await fire(i);
+  };
+
+  const handleClarifyingAnswer = async (answer: string) => {
+    if (rewrite.isPending) return;
+    const a = answer.trim();
+    if (!a) return;
+    const combined = `${originalInstructionRef.current}\n\nAnswer to your question ("${pendingQuestion?.question}"): ${a}`;
+    setPendingQuestion(null);
+    setFollowUp("");
+    await fire(combined);
+  };
+
+  return (
+    <Popover
+      open={open}
+      onOpenChange={(o) => {
+        setOpen(o);
+        if (!o) reset();
+      }}
+    >
+      <PopoverTrigger asChild>
+        <Button
+          variant="ghost"
+          size="icon"
+          className="w-7 h-7 rounded-md text-primary hover:text-primary hover:bg-primary/10"
+          title="Improve with AI"
+          aria-label="Improve this block with AI"
+          data-testid={`button-improve-ai-${block.id}`}
+        >
+          <Wand2 className="w-3.5 h-3.5" />
+        </Button>
+      </PopoverTrigger>
+      <PopoverContent side="left" align="start" className="w-80 p-3 space-y-2">
+        {pendingQuestion ? (
+          <>
+            <div className="text-xs font-semibold text-muted-foreground uppercase tracking-wide">AI needs more info</div>
+            <p className="text-sm">{pendingQuestion.question}</p>
+            <ClarifyingChips
+              options={pendingQuestion.options}
+              onPick={handleClarifyingAnswer}
+              disabled={rewrite.isPending}
+              ariaLabel="Suggested answers to AI's clarifying question"
+              testIdPrefix={`chip-block-${block.id}`}
+            />
+            <Textarea
+              value={followUp}
+              onChange={(e) => setFollowUp(e.target.value)}
+              placeholder="Or type your own answer…"
+              rows={2}
+              className="text-sm"
+              data-testid={`textarea-clarifying-answer-${block.id}`}
+            />
+            <div className="flex justify-between gap-2">
+              <Button variant="ghost" size="sm" onClick={() => { setPendingQuestion(null); setFollowUp(""); }}>Back</Button>
+              <Button
+                size="sm"
+                onClick={() => handleClarifyingAnswer(followUp)}
+                disabled={rewrite.isPending || !followUp.trim()}
+                data-testid={`button-clarifying-submit-${block.id}`}
+              >
+                {rewrite.isPending && <Loader2 className="w-3.5 h-3.5 animate-spin mr-1.5" />}
+                Send
+              </Button>
+            </div>
+          </>
+        ) : (
+          <>
+            <div className="text-xs font-semibold text-muted-foreground uppercase tracking-wide flex items-center gap-1.5">
+              <Sparkles className="w-3.5 h-3.5" /> Improve with AI
+            </div>
+            <Textarea
+              value={instruction}
+              onChange={(e) => setInstruction(e.target.value)}
+              placeholder='e.g. "make it punchier", "add an example for new managers", "translate to French"'
+              rows={3}
+              className="text-sm"
+              data-testid={`textarea-improve-${block.id}`}
+              autoFocus
+            />
+            <div className="flex justify-end gap-2">
+              <Button variant="ghost" size="sm" onClick={() => setOpen(false)}>Cancel</Button>
+              <Button
+                size="sm"
+                onClick={handleSubmit}
+                disabled={rewrite.isPending || !instruction.trim()}
+                data-testid={`button-improve-submit-${block.id}`}
+              >
+                {rewrite.isPending && <Loader2 className="w-3.5 h-3.5 animate-spin mr-1.5" />}
+                Rewrite
+              </Button>
+            </div>
+          </>
+        )}
+      </PopoverContent>
+    </Popover>
+  );
+}
+
 export function EditorBlock({ block, index, total, courseId, onUpdate, onDelete, onMove }: EditorBlockProps) {
   const {
     attributes,
@@ -613,6 +765,8 @@ export function EditorBlock({ block, index, total, courseId, onUpdate, onDelete,
         >
           <ArrowDown className="w-3.5 h-3.5" />
         </Button>
+        <Separator className="my-0.5" />
+        <ImproveWithAi block={block} onUpdate={onUpdate} />
         <Separator className="my-0.5" />
         <Button
           variant="ghost"

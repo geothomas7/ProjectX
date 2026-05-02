@@ -11,4 +11,6 @@ export interface RefinePlanResult {
   assistantMessage: string;
   /** @nullable */
   clarifyingQuestion?: string | null;
+  /** @nullable */
+  clarifyingOptions?: string[] | null;
 }

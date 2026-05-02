@@ -8,6 +8,28 @@ import { runTask } from "./aiGateway";
  * a task to a different model, edit aiRouter.ts (no changes needed here).
  */
 
+/**
+ * Standard "ask the human" contract used by every task type below.
+ * The model may, INSTEAD of producing a normal result, return a
+ * `clarifying_question` field. The value is one of:
+ *   - null (no question — proceed with the result)
+ *   - { "question": "…", "options": ["…", "…"] }   (preferred — chips)
+ *   - "…" (plain string — accepted for backwards-compat)
+ *
+ * `options` is optional. When present it must contain 2–4 short chip
+ * labels (≤ 40 chars each) representing common answers. The UI renders
+ * them as clickable chips alongside a freeform input.
+ */
+const CLARIFYING_DIRECTIVE = `
+VERIFIER-ASKS-HUMAN CONTRACT (applies to every task type):
+- Set "clarifying_question" to null when no question is needed.
+- Otherwise return EITHER a plain string question OR an object:
+  { "question": "<one short question>", "options": ["…", "…"] }
+- Provide 2–4 short option chips (≤ 40 chars) covering the most likely
+  answers when the choice is naturally enumerable. Omit "options" when
+  freeform is the only sensible answer.
+- Never set more than one question.`;
+
 const PLANNING_PROMPT = `You are an expert instructional designer. The user wants to create a workplace training course.
 
 Your job: from a single freeform prompt, infer the course structure AND infer reasonable defaults for any missing fields (audience level, course length, source documents). The user has not been asked any pre-questions, so be thoughtful in your inference.
@@ -58,7 +80,8 @@ Guidelines:
 - For "comprehensive" courses: 4-6 modules, 3-4 pages each
 - The final module should always be an assessment/knowledge check
 - "inferred_style" should be a short human label like "Conversational" or "Formal & Compliance-focused"
-- VERIFIER-ASKS-HUMAN: if the prompt is genuinely ambiguous on a single key fact (e.g. "is this annual training or a first-time onboarding?", "is this audience customer-facing or internal?"), set "clarifying_question" to a single short question. Otherwise leave it null. Never set more than one question.`;
+- If the prompt is genuinely ambiguous on a single key fact (e.g. "is this annual training or a first-time onboarding?", "is this audience customer-facing or internal?"), set "clarifying_question" per the contract below. Otherwise leave it null.
+${CLARIFYING_DIRECTIVE}`;
 
 const GENERATION_PROMPT = `You are an expert instructional designer creating course content. Generate the complete content for one module of a course.
 
@@ -92,7 +115,8 @@ Guidelines:
 - Every quiz must include an explanation shown after answering
 - For scenarios: include situation, question, and 3 options each with feedback text and correct boolean
 - Use the COURSE BRIEF for audience persona, brand voice, prior decisions, and pedagogical preferences. Stay consistent across modules.
-- VERIFIER-ASKS-HUMAN: if the brief contradicts the source, or a critical detail is missing, set "clarifying_question" to one short question and STILL emit a best-effort pages array. Otherwise leave it null.`;
+- If the brief contradicts the source, or a critical detail is missing, set "clarifying_question" per the contract and STILL emit a best-effort pages array. Otherwise leave it null.
+${CLARIFYING_DIRECTIVE}`;
 
 const REFINE_PLAN_PROMPT = `You are an expert instructional designer refining an existing course plan based on a user message.
 
@@ -113,8 +137,9 @@ Apply the user's request and return ONLY valid JSON:
 
 Rules:
 - Preserve unchanged modules and outcomes verbatim where possible.
-- If the user's request is genuinely ambiguous, set clarifying_question to one short question and DO NOT change the plan (return current values).
-- Always return assistant_message describing what you did or what you need clarified.`;
+- If the user's request is genuinely ambiguous, set clarifying_question per the contract and DO NOT change the plan (return current values).
+- Always return assistant_message describing what you did or what you need clarified.
+${CLARIFYING_DIRECTIVE}`;
 
 const REVIEW_PROMPT = `You are a course quality reviewer. Analyze this course and produce a quality report.
 
@@ -142,7 +167,18 @@ Guidelines:
 
 const REWRITE_BLOCK_PROMPT = `You are a copy editor improving a single course content block.
 You'll receive a block (type + content JSON) and an INSTRUCTION from the author.
-Apply the instruction and return ONLY a JSON object with the SAME shape as the input "content" — no commentary, no wrapping, no markdown fences. Preserve the block type's structure (e.g. text blocks keep "html"; callouts keep variant/title/body; quizzes keep question/options/explanation).`;
+
+Return ONLY a JSON object — no commentary, no markdown fences. Use ONE of these two shapes:
+
+A) NORMAL REWRITE — the rewritten content, wrapped so we know it's a result:
+   { "content": <new content JSON with the SAME shape as the input "content"> }
+   Preserve the block type's structure (e.g. text blocks keep "html"; callouts
+   keep variant/title/body; quizzes keep question/options/explanation).
+
+B) NEEDS CLARIFICATION — when the instruction is genuinely ambiguous:
+   { "clarifying_question": { "question": "<one short question>", "options": ["…", "…"] } }
+   Do NOT also return "content" in this case.
+${CLARIFYING_DIRECTIVE}`;
 
 function briefSystemPrefix(brief: Record<string, unknown> | null | undefined): string {
   if (!brief || Object.keys(brief).length === 0) return "";
@@ -153,6 +189,41 @@ function extractJson(text: string): unknown {
   const jsonMatch = text.match(/\{[\s\S]*\}/);
   if (!jsonMatch) throw new Error("Failed to parse JSON from model response");
   return JSON.parse(jsonMatch[0]);
+}
+
+/** Parsed clarifying question — see CLARIFYING_DIRECTIVE for the contract. */
+export interface ClarifyingPayload {
+  question: string;
+  options: string[] | null;
+}
+
+/**
+ * Normalise the model's `clarifying_question` field to ClarifyingPayload | null.
+ * Accepts plain strings (legacy) and the new {question, options} object.
+ * Sanitises options to a max of 4 short strings.
+ */
+export function parseClarifyingQuestion(raw: unknown): ClarifyingPayload | null {
+  if (raw == null) return null;
+  if (typeof raw === "string") {
+    const q = raw.trim();
+    return q.length === 0 ? null : { question: q, options: null };
+  }
+  if (typeof raw === "object") {
+    const obj = raw as Record<string, unknown>;
+    const q = typeof obj.question === "string" ? obj.question.trim() : "";
+    if (q.length === 0) return null;
+    // Cap matches the directive (≤ 40 chars per chip, max 4 chips).
+    // We trim and drop empties so a sloppy model doesn't surface blank pills.
+    const opts = Array.isArray(obj.options)
+      ? obj.options
+          .filter((x): x is string => typeof x === "string")
+          .map((s) => s.trim())
+          .filter((s) => s.length > 0 && s.length <= 40)
+          .slice(0, 4)
+      : [];
+    return { question: q, options: opts.length > 0 ? opts : null };
+  }
+  return null;
 }
 
 export interface CoursePlanResult {
@@ -168,6 +239,7 @@ export interface CoursePlanResult {
   inferredCourseLength: string;
   inferredStyle: string;
   clarifyingQuestion: string | null;
+  clarifyingOptions: string[] | null;
 }
 
 export async function generateCoursePlan(opts: {
@@ -190,6 +262,7 @@ export async function generateCoursePlan(opts: {
   });
 
   const parsed = extractJson(result.text) as Record<string, unknown>;
+  const clarifying = parseClarifyingQuestion(parsed.clarifying_question);
   return {
     title: parsed.title as string,
     description: parsed.description as string,
@@ -202,7 +275,8 @@ export async function generateCoursePlan(opts: {
     inferredAudienceLevel: (parsed.inferred_audience_level as string) || "beginner",
     inferredCourseLength: (parsed.inferred_course_length as string) || "standard",
     inferredStyle: (parsed.inferred_style as string) || "Conversational",
-    clarifyingQuestion: (parsed.clarifying_question as string) ?? null,
+    clarifyingQuestion: clarifying?.question ?? null,
+    clarifyingOptions: clarifying?.options ?? null,
   };
 }
 
@@ -214,6 +288,7 @@ export interface GeneratedPage {
 export interface ModuleGenerationResult {
   pages: GeneratedPage[];
   clarifyingQuestion: string | null;
+  clarifyingOptions: string[] | null;
 }
 
 export async function generateModuleContent(opts: {
@@ -252,9 +327,11 @@ Content should directly support these learning outcomes: ${opts.outcomes.join(";
     logger.error({ text: result.text }, "Failed to parse module content");
     throw err;
   }
+  const clarifying = parseClarifyingQuestion(parsed.clarifying_question);
   return {
     pages: (parsed.pages as GeneratedPage[]) || [],
-    clarifyingQuestion: (parsed.clarifying_question as string) ?? null,
+    clarifyingQuestion: clarifying?.question ?? null,
+    clarifyingOptions: clarifying?.options ?? null,
   };
 }
 
@@ -266,6 +343,7 @@ export interface RefinedPlan {
   recommendedTone: string;
   assistantMessage: string;
   clarifyingQuestion: string | null;
+  clarifyingOptions: string[] | null;
 }
 
 export async function refineCoursePlan(opts: {
@@ -299,6 +377,7 @@ export async function refineCoursePlan(opts: {
   });
 
   const parsed = extractJson(result.text) as Record<string, unknown>;
+  const clarifying = parseClarifyingQuestion(parsed.clarifying_question);
   return {
     title: (parsed.title as string) || opts.currentPlan.title,
     description: (parsed.description as string) || opts.currentPlan.description,
@@ -306,7 +385,8 @@ export async function refineCoursePlan(opts: {
     modules: (parsed.modules as RefinedPlan["modules"]) || opts.currentPlan.modules,
     recommendedTone: (parsed.recommended_tone as string) || opts.currentPlan.recommendedTone,
     assistantMessage: (parsed.assistant_message as string) || "Plan updated.",
-    clarifyingQuestion: (parsed.clarifying_question as string) ?? null,
+    clarifyingQuestion: clarifying?.question ?? null,
+    clarifyingOptions: clarifying?.options ?? null,
   };
 }
 
@@ -334,13 +414,18 @@ FULL COURSE CONTENT: ${JSON.stringify(opts.content).slice(0, 10000)}`;
   return extractJson(result.text) as Record<string, unknown>;
 }
 
+/** Tagged-union result for block.rewrite. See REWRITE_BLOCK_PROMPT. */
+export type RewriteBlockResult =
+  | { kind: "result"; content: Record<string, unknown> }
+  | { kind: "clarifying_question"; question: string; options: string[] | null };
+
 /** Routes to the small/cheap model. Used by POST /api/blocks/:id/rewrite. */
 export async function rewriteBlock(opts: {
   block: { type: string; content: Record<string, unknown> };
   instruction: string;
   userId: string;
   courseId?: string;
-}): Promise<Record<string, unknown>> {
+}): Promise<RewriteBlockResult> {
   const userMsg = `BLOCK TYPE: ${opts.block.type}
 CURRENT CONTENT JSON:
 ${JSON.stringify(opts.block.content, null, 2)}
@@ -358,5 +443,25 @@ INSTRUCTION: ${opts.instruction}`;
     },
   });
 
-  return extractJson(result.text) as Record<string, unknown>;
+  const parsed = extractJson(result.text) as Record<string, unknown>;
+  const clarifying = parseClarifyingQuestion(parsed.clarifying_question);
+  if (clarifying) {
+    return { kind: "clarifying_question", question: clarifying.question, options: clarifying.options };
+  }
+  // Prefer the new `{ content: {...} }` envelope. Fall back to the bare
+  // object ONLY when it has no `clarifying_question` field at all and looks
+  // like the same shape as the input content — this prevents a malformed
+  // clarification payload (e.g. `{question:"..."}` without the wrapper)
+  // from being silently persisted as block content.
+  if (parsed.content && typeof parsed.content === "object") {
+    return { kind: "result", content: parsed.content as Record<string, unknown> };
+  }
+  // Legacy fallback: treat the parsed object as content only if it shares
+  // at least one key with the original block's content shape.
+  const inputKeys = Object.keys(opts.block.content ?? {});
+  const sharesKey = inputKeys.some((k) => Object.prototype.hasOwnProperty.call(parsed, k));
+  if (sharesKey) {
+    return { kind: "result", content: parsed };
+  }
+  throw new Error("AI rewrite returned an unrecognised payload shape");
 }

@@ -10,10 +10,10 @@ const channels = new Map<string, Set<Subscriber>>();
 export type GenerationEvent =
   | { type: "module-update"; moduleId: string; status: string }
   | { type: "page-update"; moduleId: string; pageIndex: number; pageCount: number; pageTitle: string }
-  | { type: "clarifying-question"; question: string }
+  | { type: "clarifying-question"; question: string; options: string[] | null }
   | { type: "complete" }
   | { type: "cancelled" }
-  | { type: "snapshot"; modules: Array<{ id: string; status: string; title: string }>; pendingClarifyingQuestion: string | null };
+  | { type: "snapshot"; modules: Array<{ id: string; status: string; title: string }>; pendingClarifyingQuestion: string | null; pendingClarifyingOptions: string[] | null };
 
 // In-memory abort flags — survive only as long as the process.
 const abortFlags = new Set<string>();

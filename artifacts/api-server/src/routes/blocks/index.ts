@@ -197,16 +197,41 @@ router.post("/blocks/:blockId/rewrite", requireAuth, enforceAiQuota, async (req,
     return;
   }
   try {
-    const newContent = await rewriteBlock({
+    const result = await rewriteBlock({
       block: { type: block.type, content: block.content as Record<string, unknown> },
       instruction,
       userId,
       courseId: access.courseId,
     });
-    const [updated] = await db.update(blocksTable).set({ content: newContent }).where(eq(blocksTable.id, blockId)).returning();
     await recordAiUsage(userId, "generate");
+
+    // The model may, instead of producing a rewrite, ask a clarifying
+    // question. In that case we don't mutate the block — the caller
+    // displays the chips and re-fires `rewrite` with the chosen answer
+    // appended to the original instruction.
+    if (result.kind === "clarifying_question") {
+      res.json({
+        kind: "clarifying_question",
+        question: result.question,
+        options: result.options,
+      });
+      return;
+    }
+
+    const [updated] = await db.update(blocksTable).set({ content: result.content }).where(eq(blocksTable.id, blockId)).returning();
     if (access.courseId) scheduleSnapshot({ courseId: access.courseId, userId, label: "Block rewritten by AI" });
-    res.json({ id: updated.id, pageId: updated.pageId, type: updated.type, content: updated.content, sortOrder: updated.sortOrder, createdAt: updated.createdAt, updatedAt: updated.updatedAt });
+    res.json({
+      kind: "result",
+      block: {
+        id: updated.id,
+        pageId: updated.pageId,
+        type: updated.type,
+        content: updated.content,
+        sortOrder: updated.sortOrder,
+        createdAt: updated.createdAt,
+        updatedAt: updated.updatedAt,
+      },
+    });
   } catch (err) {
     res.status(502).json({ error: err instanceof Error ? err.message : "AI rewrite failed" });
   }

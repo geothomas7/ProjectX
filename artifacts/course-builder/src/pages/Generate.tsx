@@ -1,11 +1,14 @@
 import { useEffect, useState } from "react";
 import { useLocation, useParams } from "wouter";
-import { useGetCourse, useListModules } from "@workspace/api-client-react";
+import { useGetCourse, useListModules, useRefinePlan, getGetCourseQueryKey, getListCourseMessagesQueryKey } from "@workspace/api-client-react";
+import { useQueryClient } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { CheckCircle2, CircleDashed, Loader2, ArrowRight, AlertTriangle, X } from "lucide-react";
 import { useDocumentTitle } from "@/hooks/use-document-title";
+import { ClarifyingChips } from "@/components/ClarifyingChips";
+import { useToast } from "@/hooks/use-toast";
 
 const apiBase = import.meta.env.BASE_URL.replace(/\/$/, "");
 
@@ -138,6 +141,24 @@ export default function Generate() {
   };
 
   const isWaiting = !!course?.pendingClarifyingQuestion;
+  const refinePlan = useRefinePlan();
+  const queryClient = useQueryClient();
+  const { toast } = useToast();
+  const handlePickClarifyingChip = async (option: string) => {
+    if (refinePlan.isPending) return;
+    try {
+      await refinePlan.mutateAsync({ id, data: { message: option } });
+      // Refetch course (clears the pending question + banner) and the chat
+      // history so the answer shows up if the user navigates back to /plan.
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: getGetCourseQueryKey(id) }),
+        queryClient.invalidateQueries({ queryKey: getListCourseMessagesQueryKey(id) }),
+      ]);
+      refetchCourse();
+    } catch (err: unknown) {
+      toast({ title: "Couldn't send answer", description: err instanceof Error ? err.message : "Unknown error", variant: "destructive" });
+    }
+  };
   const queuedModules = mergedModules.filter(m => m.status === 'queued');
   const generatingModules = mergedModules.filter(m => m.status === 'generating');
   const readyModules = mergedModules.filter(m => m.status === 'ready' || m.status === 'edited');
@@ -189,13 +210,22 @@ export default function Generate() {
       )}
 
       {isWaiting && !isCancelled && (
-        <div className="bg-amber-50 border-b border-amber-300 px-4 sm:px-6 py-3 flex items-center gap-3" data-testid="banner-generate-waiting" role="alert">
-          <AlertTriangle className="w-5 h-5 text-amber-700 shrink-0" aria-hidden="true" />
-          <div className="flex-1">
-            <div className="font-semibold text-amber-900 text-sm">Waiting on you</div>
-            <div className="text-sm text-amber-800">{course?.pendingClarifyingQuestion}</div>
+        <div className="bg-amber-50 border-b border-amber-300 px-4 sm:px-6 py-3 flex flex-col sm:flex-row sm:items-start gap-3" data-testid="banner-generate-waiting" role="alert">
+          <AlertTriangle className="w-5 h-5 text-amber-700 shrink-0 mt-0.5" aria-hidden="true" />
+          <div className="flex-1 space-y-2 min-w-0">
+            <div>
+              <div className="font-semibold text-amber-900 text-sm">Waiting on you</div>
+              <div className="text-sm text-amber-800">{course?.pendingClarifyingQuestion}</div>
+            </div>
+            <ClarifyingChips
+              options={course?.pendingClarifyingOptions ?? null}
+              onPick={handlePickClarifyingChip}
+              disabled={refinePlan.isPending}
+              ariaLabel="Suggested answers"
+              testIdPrefix="chip-generate-clarifying"
+            />
           </div>
-          <Button size="sm" variant="outline" onClick={() => setLocation(`/course/${id}/plan`)}>Answer in chat →</Button>
+          <Button size="sm" variant="outline" onClick={() => setLocation(`/course/${id}/plan`)} className="shrink-0">Answer in chat →</Button>
         </div>
       )}
 

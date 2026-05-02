@@ -27,6 +27,11 @@ export interface CourseWithModules {
   courseHealth?: CourseWithModulesCourseHealth;
   /** @nullable */
   pendingClarifyingQuestion?: string | null;
+  /**
+   * Suggested chip answers for `pendingClarifyingQuestion`.
+   * @nullable
+   */
+  pendingClarifyingOptions?: string[] | null;
   createdAt: string;
   updatedAt: string;
   /** @nullable */

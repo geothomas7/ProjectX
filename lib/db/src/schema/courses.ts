@@ -11,6 +11,7 @@ export const coursesTable = pgTable("courses", {
   courseBrief: jsonb("course_brief").notNull().default({}),
   courseHealth: jsonb("course_health"),
   pendingClarifyingQuestion: text("pending_clarifying_question"),
+  pendingClarifyingOptions: jsonb("pending_clarifying_options").$type<string[] | null>(),
   template: text("template").notNull().default("professional"),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow().$onUpdate(() => new Date()),
@@ -71,6 +72,7 @@ export const courseMessagesTable = pgTable("course_messages", {
   role: text("role").notNull(),
   content: text("content").notNull(),
   kind: text("kind").notNull().default("chat"),
+  options: jsonb("options").$type<string[] | null>(),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 });
 

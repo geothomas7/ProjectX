@@ -71,6 +71,12 @@ export const ListCoursesResponseItem = zod.object({
   courseBrief: zod.object({}).passthrough(),
   courseHealth: zod.object({}).passthrough().nullish(),
   pendingClarifyingQuestion: zod.string().nullish(),
+  pendingClarifyingOptions: zod
+    .array(zod.string())
+    .nullish()
+    .describe(
+      "Suggested chip answers for `pendingClarifyingQuestion` (2–4 short options). Null when no question is pending or when the model offered freeform-only.",
+    ),
   createdAt: zod.string(),
   updatedAt: zod.string(),
   publishedAt: zod.string().nullish(),
@@ -141,6 +147,10 @@ export const GetCourseResponse = zod
     courseBrief: zod.object({}).passthrough().optional(),
     courseHealth: zod.object({}).passthrough().nullish(),
     pendingClarifyingQuestion: zod.string().nullish(),
+    pendingClarifyingOptions: zod
+      .array(zod.string())
+      .nullish()
+      .describe("Suggested chip answers for `pendingClarifyingQuestion`."),
     createdAt: zod.string(),
     updatedAt: zod.string(),
     publishedAt: zod.string().nullish(),
@@ -201,6 +211,12 @@ export const UpdateCourseResponse = zod.object({
   courseBrief: zod.object({}).passthrough(),
   courseHealth: zod.object({}).passthrough().nullish(),
   pendingClarifyingQuestion: zod.string().nullish(),
+  pendingClarifyingOptions: zod
+    .array(zod.string())
+    .nullish()
+    .describe(
+      "Suggested chip answers for `pendingClarifyingQuestion` (2–4 short options). Null when no question is pending or when the model offered freeform-only.",
+    ),
   createdAt: zod.string(),
   updatedAt: zod.string(),
   publishedAt: zod.string().nullish(),
@@ -266,6 +282,7 @@ export const RefinePlanResponse = zod.object({
   ok: zod.boolean(),
   assistantMessage: zod.string(),
   clarifyingQuestion: zod.string().nullish(),
+  clarifyingOptions: zod.array(zod.string()).nullish(),
 });
 
 /**
@@ -281,6 +298,12 @@ export const ListCourseMessagesResponseItem = zod.object({
   role: zod.enum(["user", "assistant", "system"]),
   content: zod.string(),
   kind: zod.enum(["chat", "clarifying_question", "system_event"]),
+  options: zod
+    .array(zod.string())
+    .nullish()
+    .describe(
+      "Suggested chip answers when `kind` is `clarifying_question`. Null otherwise (or when the model offered freeform-only).",
+    ),
   createdAt: zod.string(),
 });
 export const ListCourseMessagesResponse = zod.array(
@@ -298,6 +321,7 @@ export const CreateCourseMessageBody = zod.object({
   role: zod.enum(["user", "assistant", "system"]),
   content: zod.string(),
   kind: zod.enum(["chat", "clarifying_question", "system_event"]).optional(),
+  options: zod.array(zod.string()).nullish(),
 });
 
 export const CreateCourseMessageResponse = zod.object({
@@ -306,6 +330,12 @@ export const CreateCourseMessageResponse = zod.object({
   role: zod.enum(["user", "assistant", "system"]),
   content: zod.string(),
   kind: zod.enum(["chat", "clarifying_question", "system_event"]),
+  options: zod
+    .array(zod.string())
+    .nullish()
+    .describe(
+      "Suggested chip answers when `kind` is `clarifying_question`. Null otherwise (or when the model offered freeform-only).",
+    ),
   createdAt: zod.string(),
 });
 
@@ -758,6 +788,47 @@ export const UpdateBlockResponse = zod.object({
 export const DeleteBlockParams = zod.object({
   blockId: zod.coerce.string(),
 });
+
+/**
+ * @summary AI-rewrite a single block (or surface a clarifying question)
+ */
+export const RewriteBlockParams = zod.object({
+  blockId: zod.coerce.string(),
+});
+
+export const RewriteBlockBody = zod.object({
+  instruction: zod.string(),
+});
+
+export const RewriteBlockResponse = zod
+  .object({
+    kind: zod.enum(["result", "clarifying_question"]),
+    block: zod
+      .object({
+        id: zod.string(),
+        pageId: zod.string(),
+        type: zod.enum([
+          "text",
+          "image",
+          "callout",
+          "quiz",
+          "scenario",
+          "video",
+          "accordion",
+          "divider",
+        ]),
+        content: zod.object({}).passthrough(),
+        sortOrder: zod.number(),
+        createdAt: zod.string(),
+        updatedAt: zod.string(),
+      })
+      .optional(),
+    question: zod.string().optional(),
+    options: zod.array(zod.string()).nullish(),
+  })
+  .describe(
+    "Tagged-union result. When `kind` is `result`, `block` holds the updated block. When `kind` is `clarifying_question`, the model needs more info before it can rewrite.",
+  );
 
 /**
  * @summary Reorder a block within its page
