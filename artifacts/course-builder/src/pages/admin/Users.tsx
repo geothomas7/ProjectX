@@ -42,14 +42,19 @@ import {
 import { Skeleton } from "@/components/ui/skeleton";
 import { useToast } from "@/hooks/use-toast";
 import { format } from "date-fns";
+import { ArrowDown, ArrowUp, ArrowUpDown } from "lucide-react";
 import { useDocumentTitle } from "@/hooks/use-document-title";
 
 type StatusFilter = "all" | "active" | "suspended" | "deleted";
+type SortField = "created_at" | "last_active" | "course_count";
+type SortDir = "asc" | "desc";
 
 export default function AdminUsers() {
   useDocumentTitle("Admin · Users");
   const [search, setSearch] = useState("");
   const [status, setStatus] = useState<StatusFilter>("all");
+  const [sort, setSort] = useState<SortField>("created_at");
+  const [dir, setDir] = useState<SortDir>("desc");
   const [editing, setEditing] = useState<AdminUserRow | null>(null);
   const [deleting, setDeleting] = useState<AdminUserRow | null>(null);
   const [suspending, setSuspending] = useState<AdminUserRow | null>(null);
@@ -57,9 +62,30 @@ export default function AdminUsers() {
   const { toast } = useToast();
 
   const list = useQuery({
-    queryKey: ["admin", "users", search, status],
-    queryFn: () => fetchAdminUsers({ search, status }),
+    queryKey: ["admin", "users", search, status, sort, dir],
+    queryFn: () => fetchAdminUsers({ search, status, sort, dir }),
   });
+
+  // Click a sortable header → toggle direction if it's already the
+  // active column, otherwise switch to that column with a sensible
+  // default (desc — most recent / largest first).
+  const toggleSort = (field: SortField) => {
+    if (sort === field) {
+      setDir(dir === "asc" ? "desc" : "asc");
+    } else {
+      setSort(field);
+      setDir("desc");
+    }
+  };
+
+  const sortIcon = (field: SortField) =>
+    sort !== field ? (
+      <ArrowUpDown className="w-3 h-3 opacity-40" />
+    ) : dir === "asc" ? (
+      <ArrowUp className="w-3 h-3" />
+    ) : (
+      <ArrowDown className="w-3 h-3" />
+    );
 
   const refresh = () => qc.invalidateQueries({ queryKey: ["admin", "users"] });
 
@@ -144,10 +170,37 @@ export default function AdminUsers() {
                   <TableRow>
                     <TableHead>User</TableHead>
                     <TableHead>Plan</TableHead>
-                    <TableHead className="text-right">Courses</TableHead>
+                    <TableHead className="text-right">
+                      <button
+                        type="button"
+                        onClick={() => toggleSort("course_count")}
+                        className="inline-flex items-center gap-1 hover:text-foreground"
+                        data-testid="sort-course-count"
+                      >
+                        Courses {sortIcon("course_count")}
+                      </button>
+                    </TableHead>
                     <TableHead className="text-right">AI 7d</TableHead>
-                    <TableHead>Joined</TableHead>
-                    <TableHead>Last active</TableHead>
+                    <TableHead>
+                      <button
+                        type="button"
+                        onClick={() => toggleSort("created_at")}
+                        className="inline-flex items-center gap-1 hover:text-foreground"
+                        data-testid="sort-created-at"
+                      >
+                        Joined {sortIcon("created_at")}
+                      </button>
+                    </TableHead>
+                    <TableHead>
+                      <button
+                        type="button"
+                        onClick={() => toggleSort("last_active")}
+                        className="inline-flex items-center gap-1 hover:text-foreground"
+                        data-testid="sort-last-active"
+                      >
+                        Last active {sortIcon("last_active")}
+                      </button>
+                    </TableHead>
                     <TableHead>Status</TableHead>
                     <TableHead className="text-right">Actions</TableHead>
                   </TableRow>

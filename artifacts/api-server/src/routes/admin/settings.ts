@@ -41,10 +41,14 @@ const ALLOWED_KEYS = new Set([
   "branding",
 ]);
 
+/**
+ * Always-fixed bullet string for the masked render. We deliberately do
+ * NOT echo any prefix/suffix of the secret — leaking a few characters
+ * is enough to fingerprint a key in many providers' formats. The UI
+ * only needs to know "something is set", not what it looks like.
+ */
 function mask(value: string | null | undefined): string {
-  if (!value) return "";
-  if (value.length <= 8) return "•".repeat(value.length);
-  return `${value.slice(0, 4)}…${"•".repeat(8)}…${value.slice(-4)}`;
+  return value ? "••••••••••••" : "";
 }
 
 async function reauth(
