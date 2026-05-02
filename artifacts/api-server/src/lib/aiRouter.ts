@@ -23,6 +23,7 @@ export type TaskType =
   | "course.review"
   | "course.refine"
   | "block.rewrite"
+  | "agent.classify"
   | "embed";
 
 export interface RouteDecision {
@@ -43,6 +44,9 @@ export const TASK_TYPE_RULES: Record<TaskType, { provider: string; modelId: stri
   "course.review":  { provider: "anthropic", modelId: "claude-sonnet-4-5" },
   "course.refine":  { provider: "anthropic", modelId: "claude-sonnet-4-5" },
   "block.rewrite":  { provider: "anthropic", modelId: "claude-haiku-4-5"  },
+  // The orchestrator's intent classifier — short prompt, must be cheap + fast
+  // because it runs on every chat turn before any "real" work is dispatched.
+  "agent.classify": { provider: "anthropic", modelId: "claude-haiku-4-5"  },
   "embed":          { provider: "local-hash", modelId: "local-hash-256"   },
 };
 

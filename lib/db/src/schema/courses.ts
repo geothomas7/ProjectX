@@ -73,6 +73,13 @@ export const courseMessagesTable = pgTable("course_messages", {
   content: text("content").notNull(),
   kind: text("kind").notNull().default("chat"),
   options: jsonb("options").$type<string[] | null>(),
+  // Set by the unified agent orchestrator (Task #46) so replays + analytics
+  // can group turns by classified intent without re-running the classifier.
+  intent: text("intent"),
+  // Structured payload describing what the orchestrator did on this turn
+  // (e.g. modules changed, block id rewritten, review score). Schema is
+  // open by design — see lib/agent/orchestrator.ts for the canonical shape.
+  resultMetadata: jsonb("result_metadata").$type<Record<string, unknown> | null>(),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 });
 

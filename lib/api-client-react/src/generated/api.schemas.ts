@@ -378,6 +378,17 @@ export const CourseMessageKind = {
   system_event: "system_event",
 } as const;
 
+/**
+ * Structured payload describing what the orchestrator did on this
+turn (e.g. `{ action: "rewrote_block", blockId, blockType }` or
+`{ action: "ran_review", score, warningCount }`). Schema is
+open-ended on purpose — clients should treat unknown shapes as
+opaque metadata.
+
+ * @nullable
+ */
+export type CourseMessageResultMetadata = { [key: string]: unknown } | null;
+
 export interface CourseMessage {
   id: string;
   courseId: string;
@@ -389,6 +400,26 @@ export interface CourseMessage {
    * @nullable
    */
   options?: string[] | null;
+  /**
+   * Classified intent for this turn, set by the unified agent
+orchestrator (Task #46). One of: modify_plan, generate_content,
+edit_specific_block, ask_question, run_review, request_export,
+ambiguous. Null for messages predating the orchestrator or
+written by other code paths.
+
+   * @nullable
+   */
+  intent?: string | null;
+  /**
+   * Structured payload describing what the orchestrator did on this
+turn (e.g. `{ action: "rewrote_block", blockId, blockType }` or
+`{ action: "ran_review", score, warningCount }`). Schema is
+open-ended on purpose — clients should treat unknown shapes as
+opaque metadata.
+
+   * @nullable
+   */
+  resultMetadata?: CourseMessageResultMetadata;
   createdAt: string;
 }
 
@@ -417,6 +448,117 @@ export interface CreateCourseMessageRequest {
   /** @nullable */
   options?: string[] | null;
 }
+
+/**
+ * Which surface the user is currently on.
+ */
+export type AgentTurnRequestContextSurface =
+  (typeof AgentTurnRequestContextSurface)[keyof typeof AgentTurnRequestContextSurface];
+
+export const AgentTurnRequestContextSurface = {
+  plan: "plan",
+  editor: "editor",
+  review: "review",
+} as const;
+
+/**
+ * Optional context the orchestrator uses for routing decisions.
+ */
+export type AgentTurnRequestContext = {
+  /** Which surface the user is currently on. */
+  surface?: AgentTurnRequestContextSurface;
+  /**
+   * ID of the block currently selected in the editor, if any. Required for `edit_specific_block` intent to succeed.
+   * @nullable
+   */
+  selectedBlockId?: string | null;
+  /**
+   * ID of the page currently open in the editor, if any.
+   * @nullable
+   */
+  selectedPageId?: string | null;
+};
+
+/**
+ * Body for `POST /courses/{id}/agent`.
+ */
+export interface AgentTurnRequest {
+  /** The user's chat message. Plain text. */
+  message: string;
+  /** Optional context the orchestrator uses for routing decisions. */
+  context?: AgentTurnRequestContext;
+}
+
+export type AgentTurnClarifyingQuestionType =
+  (typeof AgentTurnClarifyingQuestionType)[keyof typeof AgentTurnClarifyingQuestionType];
+
+export const AgentTurnClarifyingQuestionType = {
+  clarifying_question: "clarifying_question",
+} as const;
+
+export type AgentIntent = (typeof AgentIntent)[keyof typeof AgentIntent];
+
+export const AgentIntent = {
+  modify_plan: "modify_plan",
+  generate_content: "generate_content",
+  edit_specific_block: "edit_specific_block",
+  ask_question: "ask_question",
+  run_review: "run_review",
+  request_export: "request_export",
+  ambiguous: "ambiguous",
+} as const;
+
+export interface AgentTurnClarifyingQuestion {
+  type: AgentTurnClarifyingQuestionType;
+  intent: AgentIntent;
+  question: string;
+  /** @nullable */
+  options?: string[] | null;
+  assistantMessage: string;
+}
+
+export type AgentTurnTaskRoutedType =
+  (typeof AgentTurnTaskRoutedType)[keyof typeof AgentTurnTaskRoutedType];
+
+export const AgentTurnTaskRoutedType = {
+  task_routed: "task_routed",
+} as const;
+
+export type AgentTurnTaskRoutedMetadata = { [key: string]: unknown };
+
+/**
+ * The orchestrator successfully routed and applied a task.
+ */
+export interface AgentTurnTaskRouted {
+  type: AgentTurnTaskRoutedType;
+  intent: AgentIntent;
+  assistantMessage: string;
+  metadata: AgentTurnTaskRoutedMetadata;
+}
+
+export type AgentTurnMessageType =
+  (typeof AgentTurnMessageType)[keyof typeof AgentTurnMessageType];
+
+export const AgentTurnMessageType = {
+  message: "message",
+} as const;
+
+export type AgentTurnMessageMetadata = { [key: string]: unknown };
+
+/**
+ * Plain assistant reply (canned responses, redirects, etc.).
+ */
+export interface AgentTurnMessage {
+  type: AgentTurnMessageType;
+  intent: AgentIntent;
+  assistantMessage: string;
+  metadata: AgentTurnMessageMetadata;
+}
+
+export type AgentTurnResponse =
+  | AgentTurnClarifyingQuestion
+  | AgentTurnTaskRouted
+  | AgentTurnMessage;
 
 export interface RefinePlanRequest {
   message: string;

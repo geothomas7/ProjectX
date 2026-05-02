@@ -6,6 +6,7 @@ import { generateCoursePlan, generateModuleContent, generateQualityReview, refin
 import { buildScormPackage } from "../../lib/scorm";
 import { snapshotCourse, restoreCourseSnapshot } from "../../lib/snapshot";
 import { publishGenerationEvent, subscribeToGenerationEvents, requestAbort, shouldAbort, clearAbort, tryAcquireGenerationLock, releaseGenerationLock } from "../../lib/generationEvents";
+import { runAgentTurn } from "../../lib/agent/orchestrator";
 import {
   enforceAiQuota,
   enforceCourseQuota,
@@ -657,6 +658,41 @@ router.post("/courses/:id/messages", requireAuth, async (req, res): Promise<void
     options: sanitizedOptions && sanitizedOptions.length > 0 ? sanitizedOptions : null,
   }).returning();
   res.json(msg);
+});
+
+// === Universal agent orchestrator (Task #46) ===
+// One endpoint for the universal chat panel. The orchestrator (in
+// lib/agent/orchestrator.ts) classifies the user message into an intent and
+// routes to the right underlying wrapper (refine, rewrite, review, …),
+// persisting both turns to course_messages with intent + result_metadata.
+router.post("/courses/:id/agent", requireAuth, enforceAiQuota, async (req, res): Promise<void> => {
+  const userId = (req as unknown as AuthReq).userId;
+  const id = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
+  const { message, context } = req.body ?? {};
+  if (!message || typeof message !== "string") {
+    res.status(400).json({ error: "message is required" });
+    return;
+  }
+  try {
+    const out = await runAgentTurn({
+      courseId: id,
+      userId,
+      message,
+      context: context && typeof context === "object" ? context : undefined,
+    });
+    // Best-effort usage record — orchestrator may have triggered 0..N
+    // underlying model calls; we charge one "refine" tick per turn so the
+    // user-visible quota matches their chat-turn count.
+    await recordAiUsage(userId, "refine");
+    res.json(out);
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : "Agent turn failed";
+    if (msg === "Course not found") {
+      res.status(404).json({ error: msg });
+      return;
+    }
+    res.status(502).json({ error: msg });
+  }
 });
 
 // === Refine plan ===

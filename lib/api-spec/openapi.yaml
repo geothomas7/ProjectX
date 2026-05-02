@@ -203,6 +203,36 @@ paths:
               schema:
                 $ref: "#/components/schemas/QualityReport"
 
+  /courses/{id}/agent:
+    post:
+      operationId: agentTurn
+      tags: [courses]
+      summary: Run one turn of the unified agent orchestrator
+      description: |
+        Single entry point for the universal chat panel. The orchestrator
+        classifies the user message into an intent and routes to the right
+        underlying wrapper (refine plan, rewrite block, run review, …),
+        persisting both the user and assistant turns to the chat thread.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AgentTurnRequest"
+      responses:
+        "200":
+          description: Tagged-union turn result
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AgentTurnResponse"
+
   /courses/{id}/refine-plan:
     post:
       operationId: refinePlan
@@ -1209,6 +1239,23 @@ components:
           items:
             type: string
           description: Suggested chip answers when `kind` is `clarifying_question`. Null otherwise (or when the model offered freeform-only).
+        intent:
+          type: ["string", "null"]
+          description: |
+            Classified intent for this turn, set by the unified agent
+            orchestrator (Task #46). One of: modify_plan, generate_content,
+            edit_specific_block, ask_question, run_review, request_export,
+            ambiguous. Null for messages predating the orchestrator or
+            written by other code paths.
+        resultMetadata:
+          type: ["object", "null"]
+          additionalProperties: true
+          description: |
+            Structured payload describing what the orchestrator did on this
+            turn (e.g. `{ action: "rewrote_block", blockId, blockType }` or
+            `{ action: "ran_review", score, warningCount }`). Schema is
+            open-ended on purpose — clients should treat unknown shapes as
+            opaque metadata.
         createdAt:
           type: string
       required: [id, courseId, role, content, kind, createdAt]
@@ -1229,6 +1276,102 @@ components:
           items:
             type: string
       required: [role, content]
+
+    AgentTurnRequest:
+      type: object
+      description: Body for `POST /courses/{id}/agent`.
+      properties:
+        message:
+          type: string
+          description: The user's chat message. Plain text.
+        context:
+          type: object
+          description: Optional context the orchestrator uses for routing decisions.
+          properties:
+            surface:
+              type: string
+              enum: [plan, editor, review]
+              description: Which surface the user is currently on.
+            selectedBlockId:
+              type: ["string", "null"]
+              description: ID of the block currently selected in the editor, if any. Required for `edit_specific_block` intent to succeed.
+            selectedPageId:
+              type: ["string", "null"]
+              description: ID of the page currently open in the editor, if any.
+      required: [message]
+
+    AgentTurnResponse:
+      oneOf:
+        - $ref: "#/components/schemas/AgentTurnClarifyingQuestion"
+        - $ref: "#/components/schemas/AgentTurnTaskRouted"
+        - $ref: "#/components/schemas/AgentTurnMessage"
+      discriminator:
+        propertyName: type
+        mapping:
+          clarifying_question: "#/components/schemas/AgentTurnClarifyingQuestion"
+          task_routed: "#/components/schemas/AgentTurnTaskRouted"
+          message: "#/components/schemas/AgentTurnMessage"
+
+    AgentIntent:
+      type: string
+      enum:
+        - modify_plan
+        - generate_content
+        - edit_specific_block
+        - ask_question
+        - run_review
+        - request_export
+        - ambiguous
+
+    AgentTurnClarifyingQuestion:
+      type: object
+      properties:
+        type:
+          type: string
+          enum: [clarifying_question]
+        intent:
+          $ref: "#/components/schemas/AgentIntent"
+        question:
+          type: string
+        options:
+          type: ["array", "null"]
+          items:
+            type: string
+        assistantMessage:
+          type: string
+      required: [type, intent, question, assistantMessage]
+
+    AgentTurnTaskRouted:
+      type: object
+      description: The orchestrator successfully routed and applied a task.
+      properties:
+        type:
+          type: string
+          enum: [task_routed]
+        intent:
+          $ref: "#/components/schemas/AgentIntent"
+        assistantMessage:
+          type: string
+        metadata:
+          type: object
+          additionalProperties: true
+      required: [type, intent, assistantMessage, metadata]
+
+    AgentTurnMessage:
+      type: object
+      description: Plain assistant reply (canned responses, redirects, etc.).
+      properties:
+        type:
+          type: string
+          enum: [message]
+        intent:
+          $ref: "#/components/schemas/AgentIntent"
+        assistantMessage:
+          type: string
+        metadata:
+          type: object
+          additionalProperties: true
+      required: [type, intent, assistantMessage, metadata]
 
     RefinePlanRequest:
       type: object

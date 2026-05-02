@@ -268,6 +268,95 @@ export const ReviewCourseResponse = zod.object({
 });
 
 /**
+ * Single entry point for the universal chat panel. The orchestrator
+classifies the user message into an intent and routes to the right
+underlying wrapper (refine plan, rewrite block, run review, …),
+persisting both the user and assistant turns to the chat thread.
+
+ * @summary Run one turn of the unified agent orchestrator
+ */
+export const AgentTurnParams = zod.object({
+  id: zod.coerce.string(),
+});
+
+export const AgentTurnBody = zod
+  .object({
+    message: zod.string().describe("The user's chat message. Plain text."),
+    context: zod
+      .object({
+        surface: zod
+          .enum(["plan", "editor", "review"])
+          .optional()
+          .describe("Which surface the user is currently on."),
+        selectedBlockId: zod
+          .string()
+          .nullish()
+          .describe(
+            "ID of the block currently selected in the editor, if any. Required for `edit_specific_block` intent to succeed.",
+          ),
+        selectedPageId: zod
+          .string()
+          .nullish()
+          .describe("ID of the page currently open in the editor, if any."),
+      })
+      .optional()
+      .describe(
+        "Optional context the orchestrator uses for routing decisions.",
+      ),
+  })
+  .describe("Body for `POST \/courses\/{id}\/agent`.");
+
+export const AgentTurnResponse = zod.union([
+  zod.object({
+    type: zod.enum(["clarifying_question"]),
+    intent: zod.enum([
+      "modify_plan",
+      "generate_content",
+      "edit_specific_block",
+      "ask_question",
+      "run_review",
+      "request_export",
+      "ambiguous",
+    ]),
+    question: zod.string(),
+    options: zod.array(zod.string()).nullish(),
+    assistantMessage: zod.string(),
+  }),
+  zod
+    .object({
+      type: zod.enum(["task_routed"]),
+      intent: zod.enum([
+        "modify_plan",
+        "generate_content",
+        "edit_specific_block",
+        "ask_question",
+        "run_review",
+        "request_export",
+        "ambiguous",
+      ]),
+      assistantMessage: zod.string(),
+      metadata: zod.record(zod.string(), zod.unknown()),
+    })
+    .describe("The orchestrator successfully routed and applied a task."),
+  zod
+    .object({
+      type: zod.enum(["message"]),
+      intent: zod.enum([
+        "modify_plan",
+        "generate_content",
+        "edit_specific_block",
+        "ask_question",
+        "run_review",
+        "request_export",
+        "ambiguous",
+      ]),
+      assistantMessage: zod.string(),
+      metadata: zod.record(zod.string(), zod.unknown()),
+    })
+    .describe("Plain assistant reply (canned responses, redirects, etc.)."),
+]);
+
+/**
  * @summary Refine an existing plan via chat message
  */
 export const RefinePlanParams = zod.object({
@@ -329,6 +418,18 @@ export const ListCourseMessagesResponseItem = zod.object({
     .describe(
       "Suggested chip answers when `kind` is `clarifying_question`. Null otherwise (or when the model offered freeform-only).",
     ),
+  intent: zod
+    .string()
+    .nullish()
+    .describe(
+      "Classified intent for this turn, set by the unified agent\norchestrator (Task #46). One of: modify_plan, generate_content,\nedit_specific_block, ask_question, run_review, request_export,\nambiguous. Null for messages predating the orchestrator or\nwritten by other code paths.\n",
+    ),
+  resultMetadata: zod
+    .record(zod.string(), zod.unknown())
+    .nullish()
+    .describe(
+      'Structured payload describing what the orchestrator did on this\nturn (e.g. `{ action: \"rewrote_block\", blockId, blockType }` or\n`{ action: \"ran_review\", score, warningCount }`). Schema is\nopen-ended on purpose — clients should treat unknown shapes as\nopaque metadata.\n',
+    ),
   createdAt: zod.string(),
 });
 export const ListCourseMessagesResponse = zod.array(
@@ -360,6 +461,18 @@ export const CreateCourseMessageResponse = zod.object({
     .nullish()
     .describe(
       "Suggested chip answers when `kind` is `clarifying_question`. Null otherwise (or when the model offered freeform-only).",
+    ),
+  intent: zod
+    .string()
+    .nullish()
+    .describe(
+      "Classified intent for this turn, set by the unified agent\norchestrator (Task #46). One of: modify_plan, generate_content,\nedit_specific_block, ask_question, run_review, request_export,\nambiguous. Null for messages predating the orchestrator or\nwritten by other code paths.\n",
+    ),
+  resultMetadata: zod
+    .record(zod.string(), zod.unknown())
+    .nullish()
+    .describe(
+      'Structured payload describing what the orchestrator did on this\nturn (e.g. `{ action: \"rewrote_block\", blockId, blockType }` or\n`{ action: \"ran_review\", score, warningCount }`). Schema is\nopen-ended on purpose — clients should treat unknown shapes as\nopaque metadata.\n',
     ),
   createdAt: zod.string(),
 });

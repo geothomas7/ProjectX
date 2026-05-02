@@ -17,6 +17,8 @@ import type {
 } from "@tanstack/react-query";
 
 import type {
+  AgentTurnRequest,
+  AgentTurnResponse,
   Block,
   Course,
   CourseAnalytics,
@@ -877,6 +879,98 @@ export const useReviewCourse = <
   TContext
 > => {
   return useMutation(getReviewCourseMutationOptions(options));
+};
+
+/**
+ * Single entry point for the universal chat panel. The orchestrator
+classifies the user message into an intent and routes to the right
+underlying wrapper (refine plan, rewrite block, run review, …),
+persisting both the user and assistant turns to the chat thread.
+
+ * @summary Run one turn of the unified agent orchestrator
+ */
+export const getAgentTurnUrl = (id: string) => {
+  return `/api/courses/${id}/agent`;
+};
+
+export const agentTurn = async (
+  id: string,
+  agentTurnRequest: AgentTurnRequest,
+  options?: RequestInit,
+): Promise<AgentTurnResponse> => {
+  return customFetch<AgentTurnResponse>(getAgentTurnUrl(id), {
+    ...options,
+    method: "POST",
+    headers: { "Content-Type": "application/json", ...options?.headers },
+    body: JSON.stringify(agentTurnRequest),
+  });
+};
+
+export const getAgentTurnMutationOptions = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof agentTurn>>,
+    TError,
+    { id: string; data: BodyType<AgentTurnRequest> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof agentTurn>>,
+  TError,
+  { id: string; data: BodyType<AgentTurnRequest> },
+  TContext
+> => {
+  const mutationKey = ["agentTurn"];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof agentTurn>>,
+    { id: string; data: BodyType<AgentTurnRequest> }
+  > = (props) => {
+    const { id, data } = props ?? {};
+
+    return agentTurn(id, data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type AgentTurnMutationResult = NonNullable<
+  Awaited<ReturnType<typeof agentTurn>>
+>;
+export type AgentTurnMutationBody = BodyType<AgentTurnRequest>;
+export type AgentTurnMutationError = ErrorType<unknown>;
+
+/**
+ * @summary Run one turn of the unified agent orchestrator
+ */
+export const useAgentTurn = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof agentTurn>>,
+    TError,
+    { id: string; data: BodyType<AgentTurnRequest> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationResult<
+  Awaited<ReturnType<typeof agentTurn>>,
+  TError,
+  { id: string; data: BodyType<AgentTurnRequest> },
+  TContext
+> => {
+  return useMutation(getAgentTurnMutationOptions(options));
 };
 
 /**

@@ -32,6 +32,7 @@ import {
 } from "lucide-react";
 import { EditorBlock, DEFAULT_BLOCK_CONTENT } from "@/components/blocks/EditorBlock";
 import { useDocumentTitle } from "@/hooks/use-document-title";
+import { UniversalChatPanel } from "@/components/UniversalChatPanel";
 
 type SaveStatus = "saved" | "saving" | "idle";
 
@@ -153,7 +154,8 @@ export default function Editor() {
   const runHealth = useRunCourseHealth();
   const [briefOpen, setBriefOpen] = useState(false);
   const [briefDraft, setBriefDraft] = useState("");
-  const [healthOpen, setHealthOpen] = useState(false);
+  const [chatOpen, setChatOpen] = useState(false);
+  const [historyOpen, setHistoryOpen] = useState(false);
 
   const [selectedPageId, setSelectedPageId] = useState<string | null>(null);
   const [courseTitle, setCourseTitle] = useState("");
@@ -299,10 +301,12 @@ export default function Editor() {
     }
   }, [exportingCsv, allVersions, lastNextCursor, id, course?.title, toast]);
 
-  // Honor ?panel=health from /review redirect
+  // Honor ?panel=health from /review redirect — Health is now a read-only
+  // header badge, so route the user into the unified chat instead. They can
+  // ask "run a quality review" there to get the same insights.
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
-    if (params.get("panel") === "health") setHealthOpen(true);
+    if (params.get("panel") === "health") setChatOpen(true);
   }, []);
 
   // Ambient: debounced auto-rerun of health check after edits
@@ -586,56 +590,53 @@ export default function Editor() {
         <div className="flex items-center gap-2 sm:gap-3 shrink-0">
           <SaveIndicator status={saveStatus} />
 
-          {/* Health badge */}
-          <Sheet open={healthOpen} onOpenChange={setHealthOpen}>
+          {/* Health badge — read-only summary. Detailed health checks moved
+              into the unified chat ("run a quality review") so the header
+              stays compact. */}
+          <div
+            className="inline-flex items-center gap-1.5 h-9 px-2.5 rounded-md border bg-card"
+            data-testid="badge-health"
+            title={health?.summary ?? "Course health score"}
+            aria-label={`Course health score ${health?.score ?? "unknown"} out of 100`}
+          >
+            <Activity className={`w-4 h-4 ${(health?.score ?? 0) >= 80 ? "text-success" : (health?.score ?? 0) >= 50 ? "text-amber-500" : "text-destructive"}`} aria-hidden="true" />
+            <span className="text-xs font-semibold tabular-nums">{health?.score ?? "--"}</span>
+          </div>
+
+          {/* Universal chat panel — single AI surface across the editor. */}
+          <Sheet open={chatOpen} onOpenChange={setChatOpen}>
             <SheetTrigger asChild>
-              <Button variant="outline" size="sm" className="gap-1.5" data-testid="button-health">
-                <Activity className={`w-4 h-4 ${(health?.score ?? 0) >= 80 ? "text-success" : (health?.score ?? 0) >= 50 ? "text-amber-500" : "text-destructive"}`} />
-                <span className="text-xs font-semibold">{health?.score ?? "--"}</span>
+              <Button variant="outline" size="sm" className="gap-1.5" data-testid="button-chat">
+                <MessageSquare className="w-4 h-4" aria-hidden="true" /> <span className="hidden sm:inline">Chat</span>
               </Button>
             </SheetTrigger>
-            <SheetContent className="w-[420px] sm:max-w-[420px]">
-              <SheetHeader>
-                <SheetTitle>Course Health</SheetTitle>
+            <SheetContent className="w-[460px] sm:max-w-[460px] flex flex-col p-0">
+              <SheetHeader className="px-4 py-3 border-b">
+                <SheetTitle className="flex items-center gap-2 text-base">
+                  <MessageSquare className="w-4 h-4 text-primary" aria-hidden="true" /> Chat with the AI
+                </SheetTitle>
               </SheetHeader>
-              <div className="mt-4 space-y-4">
-                <div className="flex items-center justify-between">
-                  <div>
-                    <div className="text-3xl font-bold">{health?.score ?? "--"}<span className="text-sm text-muted-foreground"> / 100</span></div>
-                    <div className="text-xs text-muted-foreground">{health?.warningCount ?? 0} warnings · {health?.failureCount ?? 0} failures</div>
-                  </div>
-                  <Button size="sm" variant="outline" className="gap-1.5" onClick={() => runHealth.mutate({ id }, { onSuccess: () => queryClient.invalidateQueries({ queryKey: getGetCourseHealthQueryKey(id) }) })} disabled={runHealth.isPending}>
-                    {runHealth.isPending ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <RefreshCw className="w-3.5 h-3.5" />} Re-check
-                  </Button>
-                </div>
-                {health?.summary && <p className="text-sm text-muted-foreground">{health.summary}</p>}
-                <ScrollArea className="h-[60vh]">
-                  <div className="space-y-2 pr-3">
-                    {(health?.checks ?? []).map((c: Record<string, unknown>, i: number) => {
-                      const status = c.status as string;
-                      return (
-                        <div key={i} className="border rounded-lg p-3">
-                          <div className="flex items-center justify-between">
-                            <span className="font-semibold text-sm">{String(c.name)}</span>
-                            <span className={`text-xs px-2 py-0.5 rounded-full ${status === "pass" ? "bg-success/10 text-success" : status === "warning" ? "bg-amber-100 text-amber-800" : "bg-destructive/10 text-destructive"}`}>{status}</span>
-                          </div>
-                          {c.details ? <p className="text-xs text-muted-foreground mt-1">{String(c.details)}</p> : null}
-                        </div>
-                      );
-                    })}
-                  </div>
-                </ScrollArea>
+              <div className="flex-1 min-h-0">
+                <UniversalChatPanel
+                  courseId={id}
+                  surface="editor"
+                  selectedPageId={selectedPageId}
+                  onTurnResult={(r) => {
+                    // If the orchestrator triggered a review, refresh the
+                    // header health badge so the new score appears immediately.
+                    if (r.intent === "run_review") {
+                      queryClient.invalidateQueries({ queryKey: getGetCourseHealthQueryKey(id) });
+                    }
+                  }}
+                />
               </div>
             </SheetContent>
           </Sheet>
 
-          {/* Version history & audit log — read-only compliance trail */}
-          <Sheet>
-            <SheetTrigger asChild>
-              <Button variant="outline" size="sm" className="gap-1.5" data-testid="button-history">
-                <History className="w-4 h-4" /> History
-              </Button>
-            </SheetTrigger>
+          {/* Version history & audit log — read-only compliance trail.
+              Opened from the (...) menu now that the header chrome is
+              consolidated around the universal chat. */}
+          <Sheet open={historyOpen} onOpenChange={setHistoryOpen}>
             <SheetContent className="w-[480px] sm:max-w-[480px] flex flex-col">
               <SheetHeader>
                 <SheetTitle>Version history & audit log</SheetTitle>
@@ -804,6 +805,19 @@ export default function Editor() {
                 data-testid="menu-edit-brief"
               >
                 <FileText className="w-4 h-4 mr-2" /> Edit course brief
+              </DropdownMenuItem>
+              <DropdownMenuItem onClick={() => setHistoryOpen(true)} data-testid="menu-history">
+                <History className="w-4 h-4 mr-2" /> Version history
+              </DropdownMenuItem>
+              <DropdownMenuItem
+                onClick={() => runHealth.mutate({ id }, { onSuccess: () => queryClient.invalidateQueries({ queryKey: getGetCourseHealthQueryKey(id) }) })}
+                disabled={runHealth.isPending}
+                data-testid="menu-recheck-health"
+              >
+                {runHealth.isPending
+                  ? <Loader2 className="w-4 h-4 mr-2 animate-spin" />
+                  : <RefreshCw className="w-4 h-4 mr-2" />}
+                Re-check health
               </DropdownMenuItem>
               <DropdownMenuItem onClick={() => setLocation(`/course/${id}/analytics`)} data-testid="menu-analytics">
                 <BarChart3 className="w-4 h-4 mr-2" /> Analytics

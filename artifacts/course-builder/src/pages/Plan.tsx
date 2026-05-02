@@ -1,4 +1,4 @@
-import { useGetCourse, useGenerateCourse, useUpdateCourse, useUpdateModule, useDeleteModule, useCreateModule, useUpdatePage, useDeletePage, useCreatePage, useListCourseMessages, useRefinePlan, useListCourseVersions, useRestoreCourseVersion } from "@workspace/api-client-react";
+import { useGetCourse, useGenerateCourse, useUpdateCourse, useUpdateModule, useDeleteModule, useCreateModule, useUpdatePage, useDeletePage, useCreatePage, useListCourseVersions, useRestoreCourseVersion, useAgentTurn, getListCourseMessagesQueryKey } from "@workspace/api-client-react";
 import { useLocation, useParams } from "wouter";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -7,12 +7,13 @@ import { Textarea } from "@/components/ui/textarea";
 import { Label } from "@/components/ui/label";
 import { useToast } from "@/hooks/use-toast";
 import { ToastAction } from "@/components/ui/toast";
-import { Loader2, Plus, Trash2, ChevronDown, ChevronRight, ArrowLeft, Send, Sparkles } from "lucide-react";
+import { Loader2, Plus, Trash2, ChevronDown, ChevronRight, ArrowLeft, Sparkles, MessageSquare } from "lucide-react";
 import { useState, useEffect, useRef } from "react";
 import { useQueryClient } from "@tanstack/react-query";
-import { getGetCourseQueryKey, getListCourseMessagesQueryKey, getListCourseVersionsQueryKey } from "@workspace/api-client-react";
+import { getGetCourseQueryKey, getListCourseVersionsQueryKey } from "@workspace/api-client-react";
 import { useDocumentTitle } from "@/hooks/use-document-title";
 import { ClarifyingChips } from "@/components/ClarifyingChips";
+import { UniversalChatPanel } from "@/components/UniversalChatPanel";
 
 interface LocalModule {
   id: string;
@@ -31,7 +32,6 @@ export default function Plan() {
 
   const { data: course, isLoading } = useGetCourse(id);
   useDocumentTitle(course ? `${course.title} · Plan` : "Plan");
-  const { data: messages = [] } = useListCourseMessages(id, { query: { refetchInterval: 3000 } as never });
   const generateCourse = useGenerateCourse();
   const updateCourse = useUpdateCourse();
   const updateModule = useUpdateModule();
@@ -40,7 +40,7 @@ export default function Plan() {
   const updatePage = useUpdatePage();
   const deletePage = useDeletePage();
   const createPage = useCreatePage();
-  const refinePlan = useRefinePlan();
+  const agentTurn = useAgentTurn();
   const { data: versionsPage } = useListCourseVersions(id, undefined, { query: { refetchInterval: 5000 } as never });
   const versions = versionsPage?.items ?? [];
   const restoreVersion = useRestoreCourseVersion();
@@ -101,7 +101,6 @@ export default function Plan() {
   const [style, setStyle] = useState("Conversational");
   const [audience, setAudience] = useState("");
   const [length, setLength] = useState("");
-  const [chatInput, setChatInput] = useState("");
   const [isSaving, setIsSaving] = useState(false);
   const [expandedModules, setExpandedModules] = useState<Set<string>>(new Set());
 
@@ -169,33 +168,24 @@ export default function Plan() {
     setExpandedModules(prev => new Set([...prev, tempId]));
   };
 
-  const sendChatMessage = async (raw: string) => {
-    const message = raw.trim();
-    if (!message || refinePlan.isPending) return;
+  // Banner chip handler — keeps the high-visibility pending-clarification
+  // prompt at the top of the page in sync with the universal chat panel.
+  // Posts through the orchestrator so the assistant turn lands in the
+  // thread the panel renders below.
+  const handlePickChip = async (option: string) => {
+    if (agentTurn.isPending) return;
     try {
-      await refinePlan.mutateAsync({ id, data: { message } });
+      await agentTurn.mutateAsync({
+        id,
+        data: { message: option, context: { surface: "plan", selectedBlockId: null, selectedPageId: null } },
+      });
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: getGetCourseQueryKey(id) }),
         queryClient.invalidateQueries({ queryKey: getListCourseMessagesQueryKey(id) }),
       ]);
-    } catch (err: unknown) {
-      toast({ title: "Refinement failed", description: err instanceof Error ? err.message : "Unknown error", variant: "destructive" });
+    } catch (err) {
+      toast({ title: "Could not send", description: err instanceof Error ? err.message : "Unknown error", variant: "destructive" });
     }
-  };
-
-  const handleSendChat = async () => {
-    if (!chatInput.trim() || refinePlan.isPending) return;
-    const message = chatInput.trim();
-    setChatInput("");
-    await sendChatMessage(message);
-  };
-
-  // Clicking a chip is identical to typing the chip text and hitting send —
-  // it goes through the same refine-plan path so the AI sees a real user
-  // message in the thread.
-  const handlePickChip = (option: string) => {
-    if (refinePlan.isPending) return;
-    void sendChatMessage(option);
   };
 
   const handleApprove = async () => {
@@ -312,7 +302,7 @@ export default function Plan() {
   const pendingClarifyingOptions = course.pendingClarifyingOptions ?? null;
 
   return (
-    <div className="min-h-screen flex flex-col bg-surface pb-44 sm:pb-32">
+    <div className="min-h-screen flex flex-col bg-surface pb-20">
       <header className="bg-card border-b px-4 sm:px-6 py-3 sm:py-4 flex items-center justify-between sticky top-0 z-10">
         <div className="flex items-center gap-2 sm:gap-4 min-w-0">
           <Button variant="ghost" size="sm" className="gap-1.5 shrink-0" onClick={() => setLocation("/dashboard")} aria-label="Back to dashboard">
@@ -353,7 +343,7 @@ export default function Plan() {
             <ClarifyingChips
               options={pendingClarifyingOptions}
               onPick={handlePickChip}
-              disabled={refinePlan.isPending}
+              disabled={agentTurn.isPending}
               ariaLabel="Suggested answers to clarifying question"
               testIdPrefix="chip-banner-clarifying"
             />
@@ -361,41 +351,22 @@ export default function Plan() {
           </div>
         )}
 
-        {/* Conversation thread */}
-        {messages.length > 0 && (
-          <Card>
-            <CardHeader>
-              <CardTitle className="text-base">Refinement Conversation</CardTitle>
-            </CardHeader>
-            <CardContent className="space-y-3">
-              {messages.map((m, idx) => {
-                const isLastClarifying =
-                  m.kind === "clarifying_question" &&
-                  m.role !== "user" &&
-                  idx === messages.length - 1;
-                return (
-                  <div key={m.id} className={`flex flex-col gap-1.5 ${m.role === "user" ? "items-end" : "items-start"}`}>
-                    <div className={`rounded-lg px-3 py-2 max-w-[80%] text-sm ${m.role === "user" ? "bg-primary text-primary-foreground" : m.kind === "clarifying_question" ? "bg-amber-100 border border-amber-300" : "bg-muted"}`}>
-                      {m.content}
-                    </div>
-                    {/* Only render chips on the most recent unanswered clarifying
-                        question — earlier ones in the history have already been
-                        responded to. */}
-                    {isLastClarifying && (
-                      <ClarifyingChips
-                        options={m.options ?? null}
-                        onPick={handlePickChip}
-                        disabled={refinePlan.isPending}
-                        ariaLabel="Suggested answers"
-                        testIdPrefix={`chip-thread-${m.id}`}
-                      />
-                    )}
-                  </div>
-                );
-              })}
-            </CardContent>
-          </Card>
-        )}
+        {/* Universal chat panel — single chat surface across Plan, Editor, Review.
+            The panel hydrates from `GET /courses/:id/messages` and posts every
+            user turn to `POST /courses/:id/agent`, so refinement, block edits,
+            review, and publish-help all flow through one orchestrator. */}
+        <Card>
+          <CardHeader className="pb-2">
+            <CardTitle className="text-base flex items-center gap-2">
+              <MessageSquare className="w-4 h-4 text-primary" aria-hidden="true" /> Chat with the AI
+            </CardTitle>
+          </CardHeader>
+          <CardContent className="p-0">
+            <div className="h-[420px]">
+              <UniversalChatPanel courseId={id} surface="plan" />
+            </div>
+          </CardContent>
+        </Card>
 
         {/* Course Brief */}
         <Card>
@@ -551,45 +522,21 @@ export default function Plan() {
         </Card>
       </main>
 
-      {/* Sticky bottom: chat + approve */}
+      {/* Sticky bottom: just the Approve action now. Chat lives in the
+          UniversalChatPanel card above so the bottom rail stays focused. */}
       <div className="fixed bottom-0 left-0 right-0 bg-card border-t shadow-lg z-10">
-        <div className="max-w-3xl mx-auto px-4 sm:px-6 py-3 space-y-2">
-          <div className="flex items-center gap-2">
-            <label htmlFor="plan-chat-input" className="sr-only">Refine the plan via chat</label>
-            <Input
-              id="plan-chat-input"
-              value={chatInput}
-              onChange={(e) => setChatInput(e.target.value)}
-              onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); handleSendChat(); } }}
-              placeholder="Refine the plan: 'add a module on...', 'shorten module 2', 'change tone'..."
-              disabled={refinePlan.isPending}
-              data-testid="input-chat"
-              className="flex-1"
-            />
-            <Button
-              variant="outline"
-              size="icon"
-              onClick={handleSendChat}
-              disabled={refinePlan.isPending || !chatInput.trim()}
-              data-testid="button-send-chat"
-              aria-label="Send refinement message"
-            >
-              {refinePlan.isPending ? <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" /> : <Send className="w-4 h-4" aria-hidden="true" />}
-            </Button>
-          </div>
-          <div className="flex items-center justify-between gap-3">
-            <p className="text-xs text-muted-foreground hidden sm:block">Edits, conversation, and outline are saved automatically.</p>
-            <Button
-              size="lg"
-              className="bg-success hover:bg-success/90 text-white font-bold px-4 sm:px-8 gap-2 flex-1 sm:flex-initial"
-              onClick={handleApprove}
-              disabled={isPending}
-              data-testid="button-approve"
-            >
-              {isPending && <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />}
-              Approve & Build Course
-            </Button>
-          </div>
+        <div className="max-w-3xl mx-auto px-4 sm:px-6 py-3 flex items-center justify-between gap-3">
+          <p className="text-xs text-muted-foreground hidden sm:block">Edits, conversation, and outline are saved automatically.</p>
+          <Button
+            size="lg"
+            className="bg-success hover:bg-success/90 text-white font-bold px-4 sm:px-8 gap-2 flex-1 sm:flex-initial"
+            onClick={handleApprove}
+            disabled={isPending}
+            data-testid="button-approve"
+          >
+            {isPending && <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />}
+            Approve & Build Course
+          </Button>
         </div>
       </div>
     </div>

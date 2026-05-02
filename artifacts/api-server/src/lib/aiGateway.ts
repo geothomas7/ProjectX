@@ -124,6 +124,7 @@ function legacyKindFor(t: TaskType): string {
     case "course.review": return "review";
     case "course.refine": return "refine";
     case "block.rewrite": return "generate";
+    case "agent.classify": return "refine";
     case "embed": return "generate";
   }
 }

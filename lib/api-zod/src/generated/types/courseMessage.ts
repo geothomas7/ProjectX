@@ -6,6 +6,7 @@
  * OpenAPI spec version: 0.1.0
  */
 import type { CourseMessageKind } from "./courseMessageKind";
+import type { CourseMessageResultMetadata } from "./courseMessageResultMetadata";
 import type { CourseMessageRole } from "./courseMessageRole";
 
 export interface CourseMessage {
@@ -19,5 +20,25 @@ export interface CourseMessage {
    * @nullable
    */
   options?: string[] | null;
+  /**
+   * Classified intent for this turn, set by the unified agent
+orchestrator (Task #46). One of: modify_plan, generate_content,
+edit_specific_block, ask_question, run_review, request_export,
+ambiguous. Null for messages predating the orchestrator or
+written by other code paths.
+
+   * @nullable
+   */
+  intent?: string | null;
+  /**
+   * Structured payload describing what the orchestrator did on this
+turn (e.g. `{ action: "rewrote_block", blockId, blockType }` or
+`{ action: "ran_review", score, warningCount }`). Schema is
+open-ended on purpose — clients should treat unknown shapes as
+opaque metadata.
+
+   * @nullable
+   */
+  resultMetadata?: CourseMessageResultMetadata;
   createdAt: string;
 }

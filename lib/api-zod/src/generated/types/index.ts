@@ -6,6 +6,19 @@
  * OpenAPI spec version: 0.1.0
  */
 
+export * from "./agentIntent";
+export * from "./agentTurnClarifyingQuestion";
+export * from "./agentTurnClarifyingQuestionType";
+export * from "./agentTurnMessage";
+export * from "./agentTurnMessageMetadata";
+export * from "./agentTurnMessageType";
+export * from "./agentTurnRequest";
+export * from "./agentTurnRequestContext";
+export * from "./agentTurnRequestContextSurface";
+export * from "./agentTurnResponse";
+export * from "./agentTurnTaskRouted";
+export * from "./agentTurnTaskRoutedMetadata";
+export * from "./agentTurnTaskRoutedType";
 export * from "./block";
 export * from "./blockContent";
 export * from "./blockType";
@@ -20,6 +33,7 @@ export * from "./courseHealth";
 export * from "./courseHealthChecksItem";
 export * from "./courseMessage";
 export * from "./courseMessageKind";
+export * from "./courseMessageResultMetadata";
 export * from "./courseMessageRole";
 export * from "./coursePlan";
 export * from "./coursePlanAssessment";
