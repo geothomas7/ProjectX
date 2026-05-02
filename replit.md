@@ -21,6 +21,7 @@ CourseAI is a pnpm workspace monorepo built with TypeScript, Node.js 24, and pnp
 - Built with Express 5, using PostgreSQL and Drizzle ORM for data persistence.
 - All tables use `varchar` UUID primary keys with `gen_random_uuid()` defaults, with application-level enforcement of referential integrity.
 - **Database migration workflow:** schema changes flow through `drizzle-kit push` (no generated migration files). Ad-hoc data backfills that don't fit the `push` model — one-shot UPDATEs after a token rename, seeding lookup rows, etc. — go in `lib/db/migrations/*.sql` and are applied by the runner at `lib/db/migrations/run.mjs`, which tracks applied files in the `_app_migrations` table. Both steps are wired into `scripts/post-merge.sh` so they run automatically after every task merge in dev and on every deploy in prod.
+- **Migration off Replit:** see `MIGRATION.md` for the full playbook (env-var inventory in `.env.example`, target stack, per-component steps, rollback notes). The provider-interface refactor is intentionally deferred until closer to migration day.
 - Auth is handled by Clerk (Google and email/password), integrating with `@clerk/express` and `@clerk/react`.
 - AI functionalities are powered by Anthropic Claude (claude-sonnet-4-5) via an internal AI gateway (`lib/aiGateway.ts`) for intelligent model routing, pricing, and usage logging.
 - SCORM 1.2 export functionality is implemented using JSZip, creating a vanilla JS player within the ZIP.
