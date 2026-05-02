@@ -287,6 +287,13 @@ router.post("/courses/:id/generate", requireAuth, enforceAiQuota, async (req, re
         publishGenerationEvent(id, { type: "module-update", moduleId: mod.id, status: "queued" });
       }
     }
+    // Check abort one final time: user may have cancelled while the last module was generating.
+    if (shouldAbort(id)) {
+      clearAbort(id);
+      await db.update(coursesTable).set({ status: "planning" }).where(eq(coursesTable.id, id));
+      publishGenerationEvent(id, { type: "cancelled" });
+      return;
+    }
     await db.update(coursesTable).set({ status: "review" }).where(eq(coursesTable.id, id));
     await snapshotCourse({ courseId: id, userId, label: "Modules generated" });
     publishGenerationEvent(id, { type: "complete" });

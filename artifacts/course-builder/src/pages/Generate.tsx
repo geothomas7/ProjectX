@@ -77,11 +77,15 @@ export default function Generate() {
     if (isCancelling || isCancelled) return;
     setIsCancelling(true);
     try {
-      await fetch(`${apiBase}/api/courses/${id}/cancel-generation`, {
+      const res = await fetch(`${apiBase}/api/courses/${id}/cancel-generation`, {
         method: "POST",
         credentials: "include",
       });
-      // The SSE `cancelled` event will handle the redirect; no need to do it here.
+      if (!res.ok) {
+        // 409 means already finished; reset button state.
+        setIsCancelling(false);
+      }
+      // On success the SSE `cancelled` event drives the redirect — no action needed here.
     } catch {
       setIsCancelling(false);
     }
