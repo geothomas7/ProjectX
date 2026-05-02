@@ -10,8 +10,10 @@ export const usersTable = pgTable("users", {
   fullName: text("full_name"),
   orgName: text("org_name"),
   logoUrl: text("logo_url"),
-  primaryColor: text("primary_color").notNull().default("#0F4C5C"),
-  accentColor: text("accent_color").notNull().default("#E8963E"),
+  // Brand Direction C — Warm Professional. New users start with the
+  // platform palette; per-user overrides on /settings/branding still apply.
+  primaryColor: text("primary_color").notNull().default("#2B4B6F"),
+  accentColor: text("accent_color").notNull().default("#C47A2E"),
   // Billing
   plan: text("plan").notNull().default("free"), // 'free' | 'pro'
   stripeCustomerId: text("stripe_customer_id"),

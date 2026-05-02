@@ -64,16 +64,17 @@ const clerkAppearance = {
     logoImageUrl: `${window.location.origin}${basePath}/logo.svg`,
   },
   variables: {
-    colorPrimary: "hsl(192, 72%, 21%)",
-    colorBackground: "hsl(0, 0%, 100%)",
+    // Brand Direction C — slate blue on warm stone with amber accents.
+    colorPrimary: "hsl(211, 44%, 30%)", // #2B4B6F
+    colorBackground: "hsl(40, 15%, 96%)", // #F6F5F3 stone
     colorInputBackground: "hsl(0, 0%, 100%)",
-    colorText: "hsl(222, 47%, 11%)",
-    colorTextSecondary: "hsl(215, 19%, 38%)",
-    colorInputText: "hsl(222, 47%, 11%)",
-    colorNeutral: "hsl(222, 47%, 11%)",
+    colorText: "hsl(40, 6%, 10%)", // #1A1917 ink
+    colorTextSecondary: "hsl(33, 5%, 34%)", // #5C5853 muted
+    colorInputText: "hsl(40, 6%, 10%)",
+    colorNeutral: "hsl(40, 6%, 10%)",
     borderRadius: "0.75rem",
     fontFamily: "Inter, system-ui, sans-serif",
-    fontFamilyButtons: "Inter, system-ui, sans-serif",
+    fontFamilyButtons: "DM Sans, Inter, system-ui, sans-serif",
     fontSize: "0.95rem",
   },
   elements: {

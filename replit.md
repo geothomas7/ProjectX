@@ -37,7 +37,8 @@ CourseAI is a pnpm workspace monorepo built with TypeScript, Node.js 24, and pnp
 - **Branding:** User-defined branding (logo, colors) applied to the platform and course exports.
 
 **UI/UX Design:**
-- Three distinct brand directions (`The Reading Room`, `Studio Warmth`, `Warm Professional`) have been drafted, focusing on WCAG 2.2 AA accessibility and avoiding dark/sterile aesthetics. These are available as live canvas iframes for selection.
+- Brand Direction C — "Warm Professional" — is the approved platform brand. Slate blue (`#2B4B6F`) primary on warm stone (`#F6F5F3`) background with warm amber (`#C47A2E`) decorative accent and dark amber (`#7A4800`) for amber text-on-surface. Typography is DM Sans (display, applied to all `h1`–`h6`) plus Inter (body). Tokens live in `artifacts/course-builder/src/index.css`; the Clerk auth surfaces use the same palette via `clerkAppearance` in `App.tsx`. The historical Direction A and B drafts remain in `BRAND.md` and on the canvas for reference.
+- Per-user branding overrides on `/settings/branding` are unchanged — the rollout only changes the platform default and the fallback used when no override is set.
 - The platform is designed for accessibility and mobile responsiveness.
 
 ## External Dependencies

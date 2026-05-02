@@ -16,15 +16,16 @@ export default function Branding() {
 
   const [orgName, setOrgName] = useState("");
   const [logoUrl, setLogoUrl] = useState("");
-  const [primaryColor, setPrimaryColor] = useState("#0F4C5C");
-  const [accentColor, setAccentColor] = useState("#E8963E");
+  // Brand Direction C platform defaults (slate blue + warm amber).
+  const [primaryColor, setPrimaryColor] = useState("#2B4B6F");
+  const [accentColor, setAccentColor] = useState("#C47A2E");
 
   useEffect(() => {
     if (me) {
       setOrgName(me.orgName ?? "");
       setLogoUrl(me.logoUrl ?? "");
-      setPrimaryColor(me.primaryColor ?? "#0F4C5C");
-      setAccentColor(me.accentColor ?? "#E8963E");
+      setPrimaryColor(me.primaryColor ?? "#2B4B6F");
+      setAccentColor(me.accentColor ?? "#C47A2E");
     }
   }, [me]);
 

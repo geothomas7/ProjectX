@@ -1,6 +1,15 @@
-# Project X — Brand Identity
+# CourseAI — Brand Identity
 
-> **Status: Direction selection in progress.** Three directions have been presented to stakeholders. This document will be updated once a direction (or hybrid) is approved.
+> **Status: Direction C — "Warm Professional" — APPROVED and rolled out.**
+> Adopted across the platform: CSS tokens, typography (DM Sans + Inter), Clerk
+> sign-in screens, default user branding (`primary_color` `#2B4B6F`,
+> `accent_color` `#C47A2E`), `theme-color`, and the platform logo.
+> Per-user branding overrides on `/settings/branding` continue to work; the
+> rollout only changes the platform default and the fallback applied when no
+> override is set.
+>
+> Directions A ("The Reading Room") and B ("Studio Warmth") below are kept for
+> historical reference and competitive comparison.
 
 ---
 
@@ -182,9 +191,57 @@
 
 ---
 
-## Next Steps
+## Approved Direction: C — Warm Professional
 
-1. Pick a direction (or mix elements across directions)
-2. Optional one-pass refinement (warmer/cooler, heavier/lighter type, voice tweak)
-3. Deliver full brand kit on canvas: Color & Typography, Logo Concepts, Brand in Action, Brand Guidelines
-4. Export final CSS tokens + Tailwind config into this file
+The platform has shipped on Direction C. The CSS tokens below are mirrored in
+`artifacts/course-builder/src/index.css` (`:root` and `.dark`), and the user-
+branding defaults in `lib/db/src/schema/users.ts` (`primary_color` /
+`accent_color`) point to the same hexes.
+
+**Token reference (light mode):**
+
+| Token | HSL | Hex |
+|---|---|---|
+| `--background` | `40 15% 96%` | `#F6F5F3` |
+| `--foreground` | `40 6% 10%` | `#1A1917` |
+| `--primary` | `211 44% 30%` | `#2B4B6F` |
+| `--accent` (decorative) | `30 62% 47%` | `#C47A2E` |
+| `--accent-text` (text-safe) | `35 100% 24%` | `#7A4800` |
+| `--muted-foreground` | `33 5% 34%` | `#5C5853` |
+| `--border` | `41 14% 86%` | `#E0DDD7` |
+| `--card` | `0 0% 100%` | `#FFFFFF` |
+
+**Typography:** DM Sans 600/700 (display, applied to all `h1`–`h6`) + Inter
+400/500/600 (body). Both loaded from Google Fonts with `display=swap` and a
+system fallback.
+
+**Use the right amber for the right job:** `--accent` (`#C47A2E`) is decorative
+— fills, icons, large display headlines (≥18px) and big CTAs. `--accent-
+foreground` is dark ink (`#1A1917`) so any label rendered ON a solid amber
+surface still hits 5.2:1 AA. For amber TEXT directly on the stone background,
+use `--accent-text` (`#7A4800`) to hit the 7:1 threshold.
+
+## Operator handoff — back-fill old defaults
+
+The Drizzle schema in `lib/db/src/schema/users.ts` now defaults to the new
+hexes, and `drizzle-kit push` will move the column DEFAULT on prod when the
+next deploy runs. Existing users that were created on the old defaults
+(`#0F4C5C` / `#E8963E`) need a one-shot back-fill so they pick up the new
+platform palette automatically. The migration only touches rows that still
+match the OLD defaults — anyone who has personalised their branding on
+`/settings/branding` is left alone.
+
+Run once on each environment after `drizzle-kit push`:
+
+```sql
+-- Move column defaults (idempotent, also handled by drizzle-kit push)
+ALTER TABLE users ALTER COLUMN primary_color SET DEFAULT '#2B4B6F';
+ALTER TABLE users ALTER COLUMN accent_color  SET DEFAULT '#C47A2E';
+
+-- Back-fill rows that are still on the OLD platform defaults only
+UPDATE users SET primary_color = '#2B4B6F' WHERE primary_color = '#0F4C5C';
+UPDATE users SET accent_color  = '#C47A2E' WHERE accent_color  = '#E8963E';
+```
+
+This was already applied to the development database during Task #42 (22 rows
+updated).
