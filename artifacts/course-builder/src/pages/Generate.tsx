@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { useLocation, useParams } from "wouter";
 import { useGetCourse, useListModules } from "@workspace/api-client-react";
 import { Button } from "@/components/ui/button";
@@ -28,13 +28,11 @@ export default function Generate() {
   const [liveStatus, setLiveStatus] = useState<Record<string, string>>({});
   const [isCancelling, setIsCancelling] = useState(false);
   const [isCancelled, setIsCancelled] = useState(false);
-  const esRef = useRef<EventSource | null>(null);
 
   useEffect(() => {
     if (!id) return;
     const url = `${apiBase}/api/courses/${id}/generate-events`;
     const es = new EventSource(url, { withCredentials: true });
-    esRef.current = es;
     es.onmessage = (evt) => {
       try {
         const data = JSON.parse(evt.data);
@@ -69,7 +67,6 @@ export default function Generate() {
     };
     return () => {
       es.close();
-      esRef.current = null;
     };
   }, [id, refetch, refetchCourse, setLocation]);
 
