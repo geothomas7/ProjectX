@@ -11,7 +11,23 @@ export type GenerationEvent =
   | { type: "module-update"; moduleId: string; status: string }
   | { type: "clarifying-question"; question: string }
   | { type: "complete" }
+  | { type: "cancelled" }
   | { type: "snapshot"; modules: Array<{ id: string; status: string; title: string }>; pendingClarifyingQuestion: string | null };
+
+// In-memory abort flags — survive only as long as the process.
+const abortFlags = new Set<string>();
+
+export function requestAbort(courseId: string): void {
+  abortFlags.add(courseId);
+}
+
+export function shouldAbort(courseId: string): boolean {
+  return abortFlags.has(courseId);
+}
+
+export function clearAbort(courseId: string): void {
+  abortFlags.delete(courseId);
+}
 
 export function publishGenerationEvent(courseId: string, event: GenerationEvent): void {
   const subs = channels.get(courseId);

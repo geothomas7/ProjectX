@@ -5,7 +5,7 @@ import { requireAuth } from "../../lib/auth";
 import { generateCoursePlan, generateModuleContent, generateQualityReview, refineCoursePlan } from "../../lib/claude";
 import { buildScormPackage } from "../../lib/scorm";
 import { snapshotCourse, restoreCourseSnapshot } from "../../lib/snapshot";
-import { publishGenerationEvent, subscribeToGenerationEvents } from "../../lib/generationEvents";
+import { publishGenerationEvent, subscribeToGenerationEvents, requestAbort, shouldAbort, clearAbort } from "../../lib/generationEvents";
 import {
   enforceAiQuota,
   enforceCourseQuota,
@@ -233,8 +233,19 @@ router.post("/courses/:id/generate", requireAuth, enforceAiQuota, async (req, re
     completedModules: 0,
   });
 
+  // Clear any stale abort flag from a previous cancelled run.
+  clearAbort(id);
+
   setImmediate(async () => {
     for (const mod of modules) {
+      // Check for cancellation before starting each new module.
+      if (shouldAbort(id)) {
+        clearAbort(id);
+        await db.update(coursesTable).set({ status: "planning" }).where(eq(coursesTable.id, id));
+        publishGenerationEvent(id, { type: "cancelled" });
+        return;
+      }
+
       try {
         await db.update(modulesTable).set({ status: "generating" }).where(eq(modulesTable.id, mod.id));
         publishGenerationEvent(id, { type: "module-update", moduleId: mod.id, status: "generating" });
@@ -280,6 +291,23 @@ router.post("/courses/:id/generate", requireAuth, enforceAiQuota, async (req, re
     await snapshotCourse({ courseId: id, userId, label: "Modules generated" });
     publishGenerationEvent(id, { type: "complete" });
   });
+});
+
+// Cancel an in-progress generation — sets the abort flag; the generation loop checks it between modules.
+router.post("/courses/:id/cancel-generation", requireAuth, async (req, res): Promise<void> => {
+  const userId = (req as unknown as AuthReq).userId;
+  const id = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
+  const [course] = await db.select().from(coursesTable).where(and(eq(coursesTable.id, id), eq(coursesTable.userId, userId)));
+  if (!course) {
+    res.status(404).json({ error: "Course not found" });
+    return;
+  }
+  if (course.status !== "generating") {
+    res.status(409).json({ error: "Course is not currently generating" });
+    return;
+  }
+  requestAbort(id);
+  res.json({ ok: true });
 });
 
 // SSE: stream live generation progress (per-module status + clarifying questions)

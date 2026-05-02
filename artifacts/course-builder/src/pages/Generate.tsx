@@ -1,10 +1,10 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useLocation, useParams } from "wouter";
 import { useGetCourse, useListModules } from "@workspace/api-client-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
-import { CheckCircle2, CircleDashed, Loader2, ArrowRight, AlertTriangle } from "lucide-react";
+import { CheckCircle2, CircleDashed, Loader2, ArrowRight, AlertTriangle, X } from "lucide-react";
 import { useDocumentTitle } from "@/hooks/use-document-title";
 
 const apiBase = import.meta.env.BASE_URL.replace(/\/$/, "");
@@ -26,11 +26,15 @@ export default function Generate() {
 
   // Live status overrides applied from SSE — merged on top of polled module list.
   const [liveStatus, setLiveStatus] = useState<Record<string, string>>({});
+  const [isCancelling, setIsCancelling] = useState(false);
+  const [isCancelled, setIsCancelled] = useState(false);
+  const esRef = useRef<EventSource | null>(null);
 
   useEffect(() => {
     if (!id) return;
     const url = `${apiBase}/api/courses/${id}/generate-events`;
     const es = new EventSource(url, { withCredentials: true });
+    esRef.current = es;
     es.onmessage = (evt) => {
       try {
         const data = JSON.parse(evt.data);
@@ -40,8 +44,6 @@ export default function Generate() {
           const next: Record<string, string> = {};
           for (const m of data.modules) next[m.id] = m.status;
           setLiveStatus(next);
-          // If the server reports a pending clarifying question we don't yet
-          // know about, refetch the course immediately so the banner appears.
           if (data.pendingClarifyingQuestion) {
             refetchCourse();
           }
@@ -51,6 +53,12 @@ export default function Generate() {
           refetch();
           refetchCourse();
           es.close();
+        } else if (data.type === "cancelled") {
+          es.close();
+          setIsCancelled(true);
+          setIsCancelling(false);
+          // Return to the plan page after a short pause so the user sees the message.
+          setTimeout(() => setLocation(`/course/${id}/plan`), 2000);
         }
       } catch {
         // ignore malformed payloads
@@ -61,8 +69,23 @@ export default function Generate() {
     };
     return () => {
       es.close();
+      esRef.current = null;
     };
-  }, [id, refetch, refetchCourse]);
+  }, [id, refetch, refetchCourse, setLocation]);
+
+  async function handleCancel() {
+    if (isCancelling || isCancelled) return;
+    setIsCancelling(true);
+    try {
+      await fetch(`${apiBase}/api/courses/${id}/cancel-generation`, {
+        method: "POST",
+        credentials: "include",
+      });
+      // The SSE `cancelled` event will handle the redirect; no need to do it here.
+    } catch {
+      setIsCancelling(false);
+    }
+  }
 
   // Merge live SSE status on top of polled module list.
   const mergedModules = modules.map((m) => ({
@@ -71,6 +94,7 @@ export default function Generate() {
   }));
 
   const isAllDone = mergedModules.length > 0 && mergedModules.every(m => m.status === 'ready' || m.status === 'edited');
+  const isInProgress = !isAllDone && !isCancelled && mergedModules.some(m => m.status === 'generating' || m.status === 'queued');
 
   const getStatusIcon = (status: string) => {
     switch (status) {
@@ -108,16 +132,48 @@ export default function Generate() {
       <header className="bg-card border-b px-4 sm:px-6 py-3 sm:py-4 flex items-center justify-between gap-3">
         <div className="min-w-0">
           <h1 className="font-bold text-base sm:text-xl truncate">{course?.title || "Generating Course..."}</h1>
-          <p className="text-xs sm:text-sm text-muted-foreground">Our AI is writing your course content</p>
+          <p className="text-xs sm:text-sm text-muted-foreground">
+            {isCancelled ? "Generation cancelled — returning to plan…" : "Our AI is writing your course content"}
+          </p>
         </div>
-        {isAllDone && (
-          <Button onClick={() => setLocation(`/course/${id}/edit`)} className="bg-primary gap-2 shrink-0">
-            Continue to Editor <ArrowRight className="w-4 h-4" aria-hidden="true" />
-          </Button>
-        )}
+        <div className="flex items-center gap-2 shrink-0">
+          {isInProgress && (
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={handleCancel}
+              disabled={isCancelling}
+              className="gap-2 text-destructive border-destructive/30 hover:bg-destructive/5"
+              aria-label="Cancel generation"
+            >
+              {isCancelling ? (
+                <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
+              ) : (
+                <X className="w-4 h-4" aria-hidden="true" />
+              )}
+              {isCancelling ? "Cancelling…" : "Cancel generation"}
+            </Button>
+          )}
+          {isAllDone && (
+            <Button onClick={() => setLocation(`/course/${id}/edit`)} className="bg-primary gap-2">
+              Continue to Editor <ArrowRight className="w-4 h-4" aria-hidden="true" />
+            </Button>
+          )}
+        </div>
       </header>
 
-      {isWaiting && (
+      {isCancelled && (
+        <div className="bg-amber-50 border-b border-amber-300 px-4 sm:px-6 py-3 flex items-center gap-3" role="status" aria-live="polite">
+          <AlertTriangle className="w-5 h-5 text-amber-700 shrink-0" aria-hidden="true" />
+          <div className="flex-1">
+            <div className="font-semibold text-amber-900 text-sm">Generation cancelled</div>
+            <div className="text-sm text-amber-800">Any modules that finished are saved. Returning you to the plan page now…</div>
+          </div>
+          <Button size="sm" variant="outline" onClick={() => setLocation(`/course/${id}/plan`)}>Back to plan</Button>
+        </div>
+      )}
+
+      {isWaiting && !isCancelled && (
         <div className="bg-amber-50 border-b border-amber-300 px-4 sm:px-6 py-3 flex items-center gap-3" data-testid="banner-generate-waiting" role="alert">
           <AlertTriangle className="w-5 h-5 text-amber-700 shrink-0" aria-hidden="true" />
           <div className="flex-1">
