@@ -1,5 +1,5 @@
 -- Append-only log of every transactional email attempt (Task #47).
--- Stores recipient, template id, status (sent | failed | skipped |
+-- Stores recipient, template id, status (sent | failed | console | duplicate |
 -- claiming), and the upstream Resend message id or error string so an
 -- operator can audit deliverability without reaching into Resend's
 -- dashboard.
@@ -23,7 +23,7 @@ CREATE TABLE IF NOT EXISTS email_log (
   from_email      text NOT NULL,
   template        text NOT NULL,
   subject         text NOT NULL,
-  status          text NOT NULL,                -- 'sent' | 'failed' | 'skipped' | 'claiming'
+  status          text NOT NULL,                -- 'sent' | 'failed' | 'console' | 'duplicate' | 'claiming'
   provider_id     text,                         -- Resend message id, when sent
   error           text,                         -- error message, when failed
   idempotency_key text,                         -- caller-supplied dedupe key

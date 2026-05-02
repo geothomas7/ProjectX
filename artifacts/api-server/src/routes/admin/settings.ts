@@ -248,12 +248,19 @@ router.post(
       });
       return;
     }
-    if (result.status === "skipped") {
+    if (result.status === "console") {
       res.json({
         ok: true,
         message:
           `Console-only fallback (dev/test environment) — preview printed to the API server log instead of sending to ${to}.`,
       });
+      return;
+    }
+    if (result.status === "duplicate") {
+      // Practically unreachable for the test endpoint (no idempotency key
+      // is supplied) but handle it for completeness so the union is
+      // exhaustive.
+      res.json({ ok: true, message: result.reason });
       return;
     }
     res.json({

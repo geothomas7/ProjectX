@@ -90,11 +90,12 @@ Configuration:
 
 - `RESEND_API_KEY` — env var takes precedence; falls back to the `resend_api_key` row in `platform_settings` (set from `/admin/settings`).
 - `RESEND_FROM` — optional override; defaults to `CourseAI <onboarding@resend.dev>` (Resend's free shared sender). For production, set this to a verified-domain address.
-- When **no key is configured AND `NODE_ENV !== "production"`**, the sender prints a one-line preview to the API server console instead of calling Resend, and writes a `status='skipped'` row to `email_log`. Production with no key fails loudly (`status='failed'`) so monitoring catches it.
+- Whenever `NODE_ENV !== "production"`, the sender short-circuits **every** send to a console preview (regardless of whether a key is configured) and writes a `status='console'` row to `email_log`. Dev/test environments cannot accidentally deliver real mail. Production with no key fails loudly (`status='failed'`) so monitoring catches it.
+- Other `email_log.status` values: `sent` (Resend accepted), `duplicate` (idempotency-key dedupe — a prior row already exists for the same key, used by the Stripe webhook path on event redeliveries), and `claiming` (transient; a row stuck in `claiming` indicates the API process crashed mid-send).
 
 ### Sending a test email
 
-In `/admin/settings`, the Resend card has a **Send test email** button next to **Test connection**. The button hits `POST /api/admin/settings/resend/send-test-email`, which renders the `test` template and sends to the signed-in admin's own email. The result toasts with either the Resend message id or the error.
+In `/admin/settings`, the Resend card has a **Send test email** button next to **Test connection**. The button hits `POST /api/admin/settings/resend/send-test-email`, which renders the real **`welcome`** template (the same one a brand-new user receives) and sends to the signed-in admin's own email. The result toasts with either the Resend message id, the dev-fallback notice, or the error.
 
 ---
 

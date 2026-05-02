@@ -121,9 +121,8 @@ export async function requireAuth(
       // Fire-and-forget: seed a demo course for test accounts on first login.
       maybeSeedTestAccount(user.id, email).catch(() => undefined);
 
-      // Welcome email — only on a TRUE brand-new signup (the upsert
-      // actually inserted a row, not a legacy claim path). `wasInserted`
-      // comes from the `xmax = 0` flag on the RETURNING clause above, so
+      // Welcome email — only on a TRUE brand-new signup. `wasInserted`
+      // is derived from the SELECT pre-check above (`!preExisting`), so
       // a user re-claiming a pre-existing waitlist or import row will
       // not receive a welcome.
       if (wasInserted) {

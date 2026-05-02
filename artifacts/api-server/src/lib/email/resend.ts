@@ -14,17 +14,26 @@ import { renderTemplate, type TemplateId, type TemplateData } from "./templates"
  *   sender) so a freshly-cloned dev workspace works without DNS setup.
  *   In production, set `RESEND_FROM` (or `platform_settings.resend_from`)
  *   to a verified domain.
- * - When no key is configured AND `NODE_ENV !== 'production'`, falls back
- *   to a console-only stub so dev never hits the network. Each attempt
- *   (sent / failed / skipped) is recorded in `email_log` so the operator
- *   can audit deliverability without the Resend dashboard.
+ * - When `NODE_ENV !== 'production'` every send is short-circuited to a
+ *   console preview so dev/test never hit the network, regardless of
+ *   whether a Resend key is configured. Each attempt is recorded in
+ *   `email_log` with one of these statuses:
+ *     - `sent`      — Resend accepted the message (production only)
+ *     - `failed`    — Resend rejected, or production with no key
+ *     - `console`   — dev/test console-only preview
+ *     - `duplicate` — idempotency-key dedupe; a prior row already exists
+ *     - `claiming`  — transient row written before the send completes;
+ *                     overwritten with the final status on success/error.
+ *                     A row stuck in `claiming` indicates the process
+ *                     crashed mid-send.
  *
  * Always returns a structured result; never throws. Email is best-effort.
  */
 
 export type EmailResult =
   | { ok: true; status: "sent"; providerId: string | null }
-  | { ok: true; status: "skipped"; reason: string }
+  | { ok: true; status: "console"; reason: string }
+  | { ok: true; status: "duplicate"; reason: string }
   | { ok: false; status: "failed"; error: string };
 
 export interface SendEmailArgs {
@@ -36,8 +45,8 @@ export interface SendEmailArgs {
   /** When known, links the log row to the user. */
   userId?: string;
   /**
-   * Optional dedupe key. When provided, a prior `sent` row with the same
-   * key short-circuits the send (returns `skipped` with reason). Used by
+   * Optional dedupe key. When provided, a prior row with the same key
+   * short-circuits the send (returns `duplicate` with reason). Used by
    * the Stripe webhook path to noop on event redeliveries. Should be a
    * stable, namespaced string (e.g. `stripe:evt_123`).
    */
@@ -79,7 +88,7 @@ interface LogRowInput {
   from: string;
   template: string;
   subject: string;
-  status: "sent" | "failed" | "skipped" | "claiming";
+  status: "sent" | "failed" | "console" | "duplicate" | "claiming";
   providerId?: string | null;
   error?: string | null;
   idempotencyKey?: string | null;
@@ -206,7 +215,7 @@ export async function sendEmail(args: SendEmailArgs): Promise<EmailResult> {
   if (claim.kind === "duplicate") {
     return {
       ok: true,
-      status: "skipped",
+      status: "duplicate",
       reason: `Duplicate send suppressed by idempotency key ${args.idempotencyKey}`,
     };
   }
@@ -215,7 +224,7 @@ export async function sendEmail(args: SendEmailArgs): Promise<EmailResult> {
   // Helper closures so we can record the outcome the same way regardless
   // of whether we used a claim row (UPDATE) or not (INSERT).
   const recordOutcome = async (
-    status: "sent" | "failed" | "skipped",
+    status: "sent" | "failed" | "console",
     extra: { providerId?: string | null; error?: string | null } = {},
   ): Promise<void> => {
     if (claimRowId) {
@@ -243,7 +252,7 @@ export async function sendEmail(args: SendEmailArgs): Promise<EmailResult> {
   // Console-only fallback for ALL non-production environments. The task
   // spec is explicit: a configured RESEND_API_KEY in dev/test must NOT
   // accidentally send real mail. We log the rendered preview, write a
-  // `skipped` row to email_log, and return success without ever touching
+  // `console` row to email_log, and return success without ever touching
   // Resend. Production is the only environment that talks to the network.
   if (process.env.NODE_ENV !== "production") {
     const reason = apiKey
@@ -260,8 +269,8 @@ export async function sendEmail(args: SendEmailArgs): Promise<EmailResult> {
       },
       `[email] ${reason}`,
     );
-    await recordOutcome("skipped", { error: reason });
-    return { ok: true, status: "skipped", reason };
+    await recordOutcome("console", { error: reason });
+    return { ok: true, status: "console", reason };
   }
 
   // Production with a missing key is a hard failure so it surfaces in
