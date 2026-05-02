@@ -5,6 +5,7 @@
  * AI-powered course authoring tool API
  * OpenAPI spec version: 0.1.0
  */
+import type { CourseVersionSummary } from "./courseVersionSummary";
 
 export interface CourseVersion {
   id: string;
@@ -12,4 +13,15 @@ export interface CourseVersion {
   version: number;
   label: string;
   publishedAt: string;
+  /**
+   * Email of the user who published this checkpoint, or null if the user account has been removed.
+   * @nullable
+   */
+  publisherEmail: string | null;
+  /**
+   * Full name of the user who published this checkpoint, if available.
+   * @nullable
+   */
+  publisherName: string | null;
+  summary: CourseVersionSummary;
 }

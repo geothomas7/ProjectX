@@ -23,8 +23,8 @@ import type {
   CourseHealth,
   CourseMessage,
   CoursePlan,
-  CourseVersion,
   CourseVersionDetail,
+  CourseVersionPage,
   CourseWithModules,
   CreateBlockRequest,
   CreateCourseMessageRequest,
@@ -34,6 +34,7 @@ import type {
   GenerationStatus,
   GetCourseAnalyticsParams,
   HealthStatus,
+  ListCourseVersionsParams,
   Module,
   ModuleWithPages,
   MoveBlock200,
@@ -1137,24 +1138,43 @@ export const useCreateCourseMessage = <
 };
 
 /**
- * @summary List the last 50 checkpoints for a course
+ * @summary List checkpoints for a course (audit trail), cursor-paginated newest-first
  */
-export const getListCourseVersionsUrl = (id: string) => {
-  return `/api/courses/${id}/versions`;
+export const getListCourseVersionsUrl = (
+  id: string,
+  params?: ListCourseVersionsParams,
+) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? "null" : value.toString());
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0
+    ? `/api/courses/${id}/versions?${stringifiedParams}`
+    : `/api/courses/${id}/versions`;
 };
 
 export const listCourseVersions = async (
   id: string,
+  params?: ListCourseVersionsParams,
   options?: RequestInit,
-): Promise<CourseVersion[]> => {
-  return customFetch<CourseVersion[]>(getListCourseVersionsUrl(id), {
+): Promise<CourseVersionPage> => {
+  return customFetch<CourseVersionPage>(getListCourseVersionsUrl(id, params), {
     ...options,
     method: "GET",
   });
 };
 
-export const getListCourseVersionsQueryKey = (id: string) => {
-  return [`/api/courses/${id}/versions`] as const;
+export const getListCourseVersionsQueryKey = (
+  id: string,
+  params?: ListCourseVersionsParams,
+) => {
+  return [`/api/courses/${id}/versions`, ...(params ? [params] : [])] as const;
 };
 
 export const getListCourseVersionsQueryOptions = <
@@ -1162,6 +1182,7 @@ export const getListCourseVersionsQueryOptions = <
   TError = ErrorType<unknown>,
 >(
   id: string,
+  params?: ListCourseVersionsParams,
   options?: {
     query?: UseQueryOptions<
       Awaited<ReturnType<typeof listCourseVersions>>,
@@ -1173,11 +1194,13 @@ export const getListCourseVersionsQueryOptions = <
 ) => {
   const { query: queryOptions, request: requestOptions } = options ?? {};
 
-  const queryKey = queryOptions?.queryKey ?? getListCourseVersionsQueryKey(id);
+  const queryKey =
+    queryOptions?.queryKey ?? getListCourseVersionsQueryKey(id, params);
 
   const queryFn: QueryFunction<
     Awaited<ReturnType<typeof listCourseVersions>>
-  > = ({ signal }) => listCourseVersions(id, { signal, ...requestOptions });
+  > = ({ signal }) =>
+    listCourseVersions(id, params, { signal, ...requestOptions });
 
   return {
     queryKey,
@@ -1197,7 +1220,7 @@ export type ListCourseVersionsQueryResult = NonNullable<
 export type ListCourseVersionsQueryError = ErrorType<unknown>;
 
 /**
- * @summary List the last 50 checkpoints for a course
+ * @summary List checkpoints for a course (audit trail), cursor-paginated newest-first
  */
 
 export function useListCourseVersions<
@@ -1205,6 +1228,7 @@ export function useListCourseVersions<
   TError = ErrorType<unknown>,
 >(
   id: string,
+  params?: ListCourseVersionsParams,
   options?: {
     query?: UseQueryOptions<
       Awaited<ReturnType<typeof listCourseVersions>>,
@@ -1214,7 +1238,7 @@ export function useListCourseVersions<
     request?: SecondParameter<typeof customFetch>;
   },
 ): UseQueryResult<TData, TError> & { queryKey: QueryKey } {
-  const queryOptions = getListCourseVersionsQueryOptions(id, options);
+  const queryOptions = getListCourseVersionsQueryOptions(id, params, options);
 
   const query = useQuery(queryOptions) as UseQueryResult<TData, TError> & {
     queryKey: QueryKey;

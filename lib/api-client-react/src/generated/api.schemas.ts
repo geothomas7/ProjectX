@@ -412,12 +412,44 @@ export interface RefinePlanResult {
   clarifyingQuestion?: string | null;
 }
 
+/**
+ * Lightweight stats computed from the snapshot for the audit trail row.
+ */
+export interface CourseVersionSummary {
+  moduleCount: number;
+  pageCount: number;
+  blockCount: number;
+}
+
 export interface CourseVersion {
   id: string;
   courseId: string;
   version: number;
   label: string;
   publishedAt: string;
+  /**
+   * Email of the user who published this checkpoint, or null if the user account has been removed.
+   * @nullable
+   */
+  publisherEmail: string | null;
+  /**
+   * Full name of the user who published this checkpoint, if available.
+   * @nullable
+   */
+  publisherName: string | null;
+  summary: CourseVersionSummary;
+}
+
+/**
+ * One page of the cursor-paginated course version audit trail.
+ */
+export interface CourseVersionPage {
+  items: CourseVersion[];
+  /**
+   * Pass back as `cursor` to fetch the next page; null when there are no more pages.
+   * @nullable
+   */
+  nextCursor: string | null;
 }
 
 export type CourseVersionDetailSnapshot = { [key: string]: unknown };
@@ -515,6 +547,17 @@ export interface CourseAnalytics {
   dropOff: CourseAnalyticsDropOffItem[];
   recentSessions: CourseAnalyticsRecentSessionsItem[];
 }
+
+export type ListCourseVersionsParams = {
+  /**
+   * Opaque cursor returned by a previous page; omit for the first page.
+   */
+  cursor?: string;
+  /**
+   * Page size (default 20, max 100).
+   */
+  limit?: number;
+};
 
 export type RestoreCourseVersion200 = {
   ok: boolean;

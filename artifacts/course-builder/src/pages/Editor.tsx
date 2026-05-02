@@ -4,11 +4,11 @@ import {
   useGetCourse, useUpdateCourse, useListBlocks, useUpdateBlock,
   useCreateBlock, useDeleteBlock, useMoveBlock,
   useCreateModule, useCreatePage,
-  useListCourseVersions, useRestoreCourseVersion, getCourseVersion,
+  useListCourseVersions, useRestoreCourseVersion, listCourseVersions, getCourseVersion,
   useGetCourseHealth, useRunCourseHealth,
   getGetCourseQueryKey, getListBlocksQueryKey, getGetCourseHealthQueryKey, getListCourseVersionsQueryKey,
 } from "@workspace/api-client-react";
-import type { Block, BlockType, ModuleWithPages } from "@workspace/api-client-react";
+import type { Block, BlockType, ModuleWithPages, CourseVersion, CourseVersionPage } from "@workspace/api-client-react";
 import { useQueryClient } from "@tanstack/react-query";
 import {
   DndContext, PointerSensor, KeyboardSensor, TouchSensor,
@@ -22,14 +22,13 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
-import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuItem } from "@/components/ui/dropdown-menu";
 import { ToastAction } from "@/components/ui/toast";
 import { useToast } from "@/hooks/use-toast";
 import {
   ArrowLeft, Play, Layout, Type, MessageSquare, Image as ImageIcon,
   CheckSquare, Minus, ListCollapse, Plus, Video, Check, Loader2, ChevronDown, ChevronRight, PlayCircle, Menu,
-  History, Activity, MoreVertical, FileText, AlertTriangle, RefreshCw, BarChart3,
+  History, Activity, MoreVertical, FileText, AlertTriangle, RefreshCw, BarChart3, Download, User,
 } from "lucide-react";
 import { EditorBlock, DEFAULT_BLOCK_CONTENT } from "@/components/blocks/EditorBlock";
 import { useDocumentTitle } from "@/hooks/use-document-title";
@@ -46,6 +45,34 @@ const BLOCK_TYPES: { type: BlockType; icon: React.ReactNode; label: string }[] =
   { type: "divider", icon: <Minus className="w-4 h-4" />, label: "Divider" },
   { type: "video", icon: <Video className="w-4 h-4" />, label: "Video" },
 ];
+
+// Format an ISO timestamp into a short relative phrase ("3 days ago", "in 2 hours").
+// Falls back to absolute when the input is unparseable.
+function formatRelative(iso: string): string {
+  const then = new Date(iso).getTime();
+  if (!Number.isFinite(then)) return iso;
+  const diffMs = then - Date.now();
+  const absMs = Math.abs(diffMs);
+  const minute = 60_000, hour = 60 * minute, day = 24 * hour, week = 7 * day, month = 30 * day, year = 365 * day;
+  const rtf = new Intl.RelativeTimeFormat(undefined, { numeric: "auto" });
+  if (absMs < minute) return rtf.format(Math.round(diffMs / 1000), "second");
+  if (absMs < hour) return rtf.format(Math.round(diffMs / minute), "minute");
+  if (absMs < day) return rtf.format(Math.round(diffMs / hour), "hour");
+  if (absMs < week) return rtf.format(Math.round(diffMs / day), "day");
+  if (absMs < month) return rtf.format(Math.round(diffMs / week), "week");
+  if (absMs < year) return rtf.format(Math.round(diffMs / month), "month");
+  return rtf.format(Math.round(diffMs / year), "year");
+}
+
+// Escape a single CSV field. Always quotes; doubles internal quotes; and
+// neutralises CSV formula-injection (cells starting with =, +, -, @, tab or CR
+// can be executed as formulas in Excel/Sheets) by prefixing with a single
+// quote, per OWASP guidance.
+function csvField(value: unknown): string {
+  const raw = value === null || value === undefined ? "" : String(value);
+  const safe = /^[=+\-@\t\r]/.test(raw) ? `'${raw}` : raw;
+  return `"${safe.replace(/"/g, '""')}"`;
+}
 
 function SaveIndicator({ status }: { status: SaveStatus }) {
   if (status === "idle") return null;
@@ -104,14 +131,29 @@ export default function Editor() {
   const updateCourse = useUpdateCourse();
   const createModule = useCreateModule();
   const createPage = useCreatePage();
-  const { data: versions = [] } = useListCourseVersions(id, { query: { refetchInterval: 5000 } as never });
+  // First page of the audit trail. Refetches every 5s so newly published
+  // checkpoints (and the undo-toast that hangs off them) appear without
+  // a page reload. Additional pages live in `extraVersionPages`, fetched
+  // on demand by the "Load more" button.
+  const { data: firstVersionPage } = useListCourseVersions(id, undefined, { query: { refetchInterval: 5000 } as never });
+  const [extraVersionPages, setExtraVersionPages] = useState<CourseVersionPage[]>([]);
+  const [loadingMoreVersions, setLoadingMoreVersions] = useState(false);
+  const [expandedVersionId, setExpandedVersionId] = useState<string | null>(null);
+  const [versionSnapshots, setVersionSnapshots] = useState<Record<string, { modules: Array<Record<string, unknown>> } | "loading" | "error">>({});
+  // Reset extra pages whenever the underlying course changes so we don't show
+  // a stale tail from a previously-open course.
+  useEffect(() => { setExtraVersionPages([]); setExpandedVersionId(null); setVersionSnapshots({}); }, [id]);
+  const allVersions: CourseVersion[] = (firstVersionPage?.items ?? [])
+    .concat(extraVersionPages.flatMap((p) => p.items));
+  const lastNextCursor: string | null | undefined = extraVersionPages.length > 0
+    ? extraVersionPages[extraVersionPages.length - 1].nextCursor
+    : firstVersionPage?.nextCursor;
   const { data: health } = useGetCourseHealth(id);
   const restoreVersion = useRestoreCourseVersion();
   const runHealth = useRunCourseHealth();
   const [briefOpen, setBriefOpen] = useState(false);
   const [briefDraft, setBriefDraft] = useState("");
   const [healthOpen, setHealthOpen] = useState(false);
-  const [previewVersion, setPreviewVersion] = useState<{ id: string; label: string; snapshot: Record<string, unknown> } | null>(null);
 
   const [selectedPageId, setSelectedPageId] = useState<string | null>(null);
   const [courseTitle, setCourseTitle] = useState("");
@@ -127,8 +169,8 @@ export default function Editor() {
 
   // Undo toast: detect new checkpoints and offer one-click revert to the prior version.
   useEffect(() => {
-    const newest = versions[0];
-    const previous = versions[1];
+    const newest = allVersions[0];
+    const previous = allVersions[1];
     if (!newest) return;
     if (lastVersionIdRef.current === null) {
       lastVersionIdRef.current = newest.id;
@@ -171,7 +213,70 @@ export default function Editor() {
         </ToastAction>
       ),
     });
-  }, [versions, id, queryClient, restoreVersion, toast]);
+  }, [allVersions, id, queryClient, restoreVersion, toast]);
+
+  // === Audit-trail handlers ===
+  // Load the next cursor page and append to the local extras buffer.
+  const handleLoadMoreVersions = useCallback(async () => {
+    if (!lastNextCursor || loadingMoreVersions) return;
+    setLoadingMoreVersions(true);
+    try {
+      const next = await listCourseVersions(id, { cursor: lastNextCursor });
+      setExtraVersionPages((prev) => [...prev, next]);
+    } catch (err) {
+      toast({ title: "Couldn't load more", description: err instanceof Error ? err.message : "Unknown error", variant: "destructive" });
+    } finally {
+      setLoadingMoreVersions(false);
+    }
+  }, [id, lastNextCursor, loadingMoreVersions, toast]);
+
+  // Toggle a row open and lazy-fetch its snapshot tree the first time.
+  const handleToggleVersion = useCallback(async (versionId: string) => {
+    if (expandedVersionId === versionId) {
+      setExpandedVersionId(null);
+      return;
+    }
+    setExpandedVersionId(versionId);
+    if (versionSnapshots[versionId]) return;
+    setVersionSnapshots((prev) => ({ ...prev, [versionId]: "loading" }));
+    try {
+      const detail = await getCourseVersion(id, versionId);
+      const snap = (detail.snapshot ?? {}) as { modules?: Array<Record<string, unknown>> };
+      setVersionSnapshots((prev) => ({ ...prev, [versionId]: { modules: Array.isArray(snap.modules) ? snap.modules : [] } }));
+    } catch {
+      setVersionSnapshots((prev) => ({ ...prev, [versionId]: "error" }));
+    }
+  }, [id, expandedVersionId, versionSnapshots]);
+
+  // Build a CSV from every loaded row and trigger a browser download.
+  // Only exports rows currently loaded — clicking "Load more" first will
+  // include older rows in the export.
+  const handleExportVersionsCsv = useCallback(() => {
+    const header = ["id", "version", "label", "published_by_email", "published_at", "module_count", "page_count", "block_count"];
+    const lines = [header.join(",")];
+    for (const v of allVersions) {
+      lines.push([
+        csvField(v.id),
+        csvField(v.version),
+        csvField(v.label),
+        csvField(v.publisherEmail ?? ""),
+        csvField(v.publishedAt),
+        csvField(v.summary.moduleCount),
+        csvField(v.summary.pageCount),
+        csvField(v.summary.blockCount),
+      ].join(","));
+    }
+    const blob = new Blob([lines.join("\n")], { type: "text/csv;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    const safeTitle = (course?.title ?? "course").replace(/[^a-z0-9]+/gi, "-").toLowerCase().replace(/^-|-$/g, "") || "course";
+    a.download = `${safeTitle}-audit-trail-${new Date().toISOString().slice(0, 10)}.csv`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+  }, [allVersions, course?.title]);
 
   // Honor ?panel=health from /review redirect
   useEffect(() => {
@@ -503,58 +608,131 @@ export default function Editor() {
             </SheetContent>
           </Sheet>
 
-          {/* History */}
+          {/* Version history & audit log — read-only compliance trail */}
           <Sheet>
             <SheetTrigger asChild>
               <Button variant="outline" size="sm" className="gap-1.5" data-testid="button-history">
                 <History className="w-4 h-4" /> History
               </Button>
             </SheetTrigger>
-            <SheetContent className="w-[420px] sm:max-w-[420px]">
+            <SheetContent className="w-[480px] sm:max-w-[480px] flex flex-col">
               <SheetHeader>
-                <SheetTitle>Version History</SheetTitle>
+                <SheetTitle>Version history & audit log</SheetTitle>
               </SheetHeader>
-              <ScrollArea className="h-[80vh] mt-4">
-                <div className="space-y-2 pr-3">
-                  {versions.length === 0 && <p className="text-sm text-muted-foreground">No checkpoints yet.</p>}
-                  {versions.map((v) => (
-                    <div key={v.id} className="border rounded-lg p-3 flex items-center justify-between gap-3" data-testid={`version-${v.id}`}>
-                      <div className="min-w-0">
-                        <div className="text-xs text-muted-foreground">v{v.version} · {new Date(v.publishedAt).toLocaleString()}</div>
-                        <div className="font-medium text-sm truncate">{v.label}</div>
-                      </div>
-                      <div className="flex items-center gap-1.5 shrink-0">
-                        <Button
-                          size="sm"
-                          variant="ghost"
-                          data-testid={`button-preview-version-${v.id}`}
-                          onClick={async () => {
-                            try {
-                              const detail = await getCourseVersion(id, v.id);
-                              setPreviewVersion({ id: v.id, label: v.label, snapshot: (detail.snapshot as Record<string, unknown>) ?? {} });
-                            } catch (err) {
-                              console.error(err);
-                            }
-                          }}
+              <div className="mt-2 flex items-center justify-between gap-2">
+                <p className="text-xs text-muted-foreground">
+                  Read-only audit trail of every checkpoint. To revert the most recent change, use the Undo toast.
+                </p>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  className="gap-1.5 shrink-0"
+                  onClick={handleExportVersionsCsv}
+                  disabled={allVersions.length === 0}
+                  data-testid="button-export-audit-csv"
+                  aria-label="Download audit trail as CSV"
+                >
+                  <Download className="w-3.5 h-3.5" /> CSV
+                </Button>
+              </div>
+              <ScrollArea className="flex-1 mt-3">
+                <div className="space-y-2 pr-3 pb-3">
+                  {allVersions.length === 0 && (
+                    <p className="text-sm text-muted-foreground" data-testid="text-no-versions">
+                      No checkpoints yet.
+                    </p>
+                  )}
+                  {allVersions.map((v) => {
+                    const isOpen = expandedVersionId === v.id;
+                    const snapState = versionSnapshots[v.id];
+                    return (
+                      <div key={v.id} className="border rounded-lg overflow-hidden" data-testid={`version-${v.id}`}>
+                        <button
+                          type="button"
+                          className="w-full text-left p-3 hover:bg-muted/30 transition-colors"
+                          onClick={() => handleToggleVersion(v.id)}
+                          aria-expanded={isOpen}
+                          aria-controls={`version-snapshot-${v.id}`}
+                          data-testid={`button-toggle-version-${v.id}`}
                         >
-                          Preview
-                        </Button>
-                        <Button
-                          size="sm"
-                          variant="outline"
-                          onClick={() => restoreVersion.mutate({ id, versionId: v.id }, {
-                            onSuccess: () => {
-                              queryClient.invalidateQueries({ queryKey: getGetCourseQueryKey(id) });
-                              queryClient.invalidateQueries({ queryKey: getListCourseVersionsQueryKey(id) });
-                            },
-                          })}
-                          disabled={restoreVersion.isPending}
-                        >
-                          Restore
-                        </Button>
+                          <div className="flex items-start justify-between gap-2">
+                            <div className="min-w-0 flex-1">
+                              <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
+                                {isOpen ? <ChevronDown className="w-3.5 h-3.5" /> : <ChevronRight className="w-3.5 h-3.5" />}
+                                <span className="font-mono">v{v.version}</span>
+                                <span>·</span>
+                                <span title={new Date(v.publishedAt).toLocaleString()}>{formatRelative(v.publishedAt)}</span>
+                              </div>
+                              <div className="font-medium text-sm mt-0.5 truncate">{v.label}</div>
+                              <div className="flex items-center gap-1 mt-1 text-xs text-muted-foreground">
+                                <User className="w-3 h-3 shrink-0" aria-hidden="true" />
+                                <span className="truncate" data-testid={`text-publisher-${v.id}`}>
+                                  {v.publisherName ? `${v.publisherName} · ` : ""}
+                                  {v.publisherEmail ?? "unknown user"}
+                                </span>
+                              </div>
+                              <div className="text-xs text-muted-foreground mt-0.5" data-testid={`text-summary-${v.id}`}>
+                                {v.summary.moduleCount} modules · {v.summary.pageCount} pages · {v.summary.blockCount} blocks
+                              </div>
+                            </div>
+                          </div>
+                        </button>
+                        {isOpen && (
+                          <div id={`version-snapshot-${v.id}`} className="border-t bg-muted/20 p-3 text-xs space-y-2">
+                            {snapState === "loading" && (
+                              <div className="flex items-center gap-2 text-muted-foreground">
+                                <Loader2 className="w-3.5 h-3.5 animate-spin" /> Loading snapshot…
+                              </div>
+                            )}
+                            {snapState === "error" && (
+                              <p className="text-destructive">Could not load snapshot.</p>
+                            )}
+                            {snapState && snapState !== "loading" && snapState !== "error" && (
+                              snapState.modules.length === 0
+                                ? <p className="text-muted-foreground">This checkpoint has no modules yet.</p>
+                                : <ul className="space-y-1.5">
+                                    {snapState.modules.map((m, mi) => {
+                                      const pages = (m.pages as Array<Record<string, unknown>> | undefined) ?? [];
+                                      return (
+                                        <li key={mi}>
+                                          <div className="font-semibold">M{mi + 1}: {String(m.title ?? "(untitled)")}</div>
+                                          {pages.length > 0 && (
+                                            <ul className="pl-4 mt-0.5 space-y-0.5 text-muted-foreground">
+                                              {pages.map((p, pi) => {
+                                                const blocks = (p.blocks as unknown[] | undefined) ?? [];
+                                                return (
+                                                  <li key={pi}>
+                                                    {pi + 1}. {String(p.title ?? "(untitled)")} <span className="opacity-70">· {blocks.length} blocks</span>
+                                                  </li>
+                                                );
+                                              })}
+                                            </ul>
+                                          )}
+                                        </li>
+                                      );
+                                    })}
+                                  </ul>
+                            )}
+                          </div>
+                        )}
                       </div>
-                    </div>
-                  ))}
+                    );
+                  })}
+                  {lastNextCursor && (
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      className="w-full mt-2"
+                      onClick={handleLoadMoreVersions}
+                      disabled={loadingMoreVersions}
+                      data-testid="button-load-more-versions"
+                    >
+                      {loadingMoreVersions
+                        ? <><Loader2 className="w-3.5 h-3.5 animate-spin mr-1.5" /> Loading…</>
+                        : "Load more"
+                      }
+                    </Button>
+                  )}
                 </div>
               </ScrollArea>
             </SheetContent>
@@ -619,35 +797,6 @@ export default function Editor() {
           <Button size="sm" variant="ghost" onClick={() => setLocation(`/course/${id}/plan`)}>Answer in chat →</Button>
         </div>
       )}
-
-      {/* History preview dialog (read-only) */}
-      <Dialog open={!!previewVersion} onOpenChange={(o) => { if (!o) setPreviewVersion(null); }}>
-        <DialogContent className="max-w-2xl max-h-[80vh] overflow-y-auto" data-testid="dialog-version-preview">
-          <DialogHeader>
-            <DialogTitle>Preview · {previewVersion?.label}</DialogTitle>
-          </DialogHeader>
-          <p className="text-xs text-muted-foreground">Read-only snapshot. Click Restore in History to bring this version back.</p>
-          <div className="mt-3 space-y-3">
-            {((previewVersion?.snapshot?.modules as Array<Record<string, unknown>>) ?? []).map((m, mi) => (
-              <div key={mi} className="border rounded-lg p-3">
-                <div className="font-semibold text-sm">M{mi + 1}: {String(m.title)}</div>
-                {m.objective ? <div className="text-xs text-muted-foreground mt-0.5">{String(m.objective)}</div> : null}
-                <ul className="mt-2 space-y-1">
-                  {((m.pages as Array<Record<string, unknown>>) ?? []).map((p, pi) => (
-                    <li key={pi} className="text-xs">
-                      <span className="text-muted-foreground">{pi + 1}.</span> {String(p.title)}
-                      <span className="text-muted-foreground"> · {((p.blocks as unknown[]) ?? []).length} blocks</span>
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            ))}
-            {!(previewVersion?.snapshot?.modules as unknown[])?.length && (
-              <p className="text-sm text-muted-foreground">This checkpoint has no modules yet.</p>
-            )}
-          </div>
-        </DialogContent>
-      </Dialog>
 
       {/* Edit brief sheet */}
       <Sheet open={briefOpen} onOpenChange={setBriefOpen}>

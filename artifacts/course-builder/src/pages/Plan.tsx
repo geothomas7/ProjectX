@@ -40,7 +40,8 @@ export default function Plan() {
   const deletePage = useDeletePage();
   const createPage = useCreatePage();
   const refinePlan = useRefinePlan();
-  const { data: versions = [] } = useListCourseVersions(id, { query: { refetchInterval: 5000 } as never });
+  const { data: versionsPage } = useListCourseVersions(id, undefined, { query: { refetchInterval: 5000 } as never });
+  const versions = versionsPage?.items ?? [];
   const restoreVersion = useRestoreCourseVersion();
   const lastVersionIdRef = useRef<string | null>(null);
   const suppressNextVersionRef = useRef(false);

@@ -310,22 +310,65 @@ export const CreateCourseMessageResponse = zod.object({
 });
 
 /**
- * @summary List the last 50 checkpoints for a course
+ * @summary List checkpoints for a course (audit trail), cursor-paginated newest-first
  */
 export const ListCourseVersionsParams = zod.object({
   id: zod.coerce.string(),
 });
 
-export const ListCourseVersionsResponseItem = zod.object({
-  id: zod.string(),
-  courseId: zod.string(),
-  version: zod.number(),
-  label: zod.string(),
-  publishedAt: zod.string(),
+export const ListCourseVersionsQueryParams = zod.object({
+  cursor: zod.coerce
+    .string()
+    .optional()
+    .describe(
+      "Opaque cursor returned by a previous page; omit for the first page.",
+    ),
+  limit: zod.coerce
+    .number()
+    .optional()
+    .describe("Page size (default 20, max 100)."),
 });
-export const ListCourseVersionsResponse = zod.array(
-  ListCourseVersionsResponseItem,
-);
+
+export const ListCourseVersionsResponse = zod
+  .object({
+    items: zod.array(
+      zod.object({
+        id: zod.string(),
+        courseId: zod.string(),
+        version: zod.number(),
+        label: zod.string(),
+        publishedAt: zod.string(),
+        publisherEmail: zod
+          .string()
+          .nullable()
+          .describe(
+            "Email of the user who published this checkpoint, or null if the user account has been removed.",
+          ),
+        publisherName: zod
+          .string()
+          .nullable()
+          .describe(
+            "Full name of the user who published this checkpoint, if available.",
+          ),
+        summary: zod
+          .object({
+            moduleCount: zod.number(),
+            pageCount: zod.number(),
+            blockCount: zod.number(),
+          })
+          .describe(
+            "Lightweight stats computed from the snapshot for the audit trail row.",
+          ),
+      }),
+    ),
+    nextCursor: zod
+      .string()
+      .nullable()
+      .describe(
+        "Pass back as `cursor` to fetch the next page; null when there are no more pages.",
+      ),
+  })
+  .describe("One page of the cursor-paginated course version audit trail.");
 
 /**
  * @summary Get a checkpoint with its snapshot data (for read-only preview)

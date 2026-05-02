@@ -1,4 +1,4 @@
-import { pgTable, text, uuid, timestamp, jsonb, integer } from "drizzle-orm/pg-core";
+import { pgTable, text, uuid, timestamp, jsonb, integer, index, uniqueIndex } from "drizzle-orm/pg-core";
 import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod/v4";
 
@@ -45,15 +45,25 @@ export const blocksTable = pgTable("blocks", {
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow().$onUpdate(() => new Date()),
 });
 
-export const courseVersionsTable = pgTable("course_versions", {
-  id: uuid("id").primaryKey().defaultRandom(),
-  courseId: uuid("course_id").notNull(),
-  version: integer("version").notNull(),
-  label: text("label").notNull().default("Manual save"),
-  snapshot: jsonb("snapshot").notNull().default({}),
-  publishedAt: timestamp("published_at", { withTimezone: true }).notNull().defaultNow(),
-  publishedBy: uuid("published_by").notNull(),
-});
+export const courseVersionsTable = pgTable(
+  "course_versions",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    courseId: uuid("course_id").notNull(),
+    version: integer("version").notNull(),
+    label: text("label").notNull().default("Manual save"),
+    snapshot: jsonb("snapshot").notNull().default({}),
+    publishedAt: timestamp("published_at", { withTimezone: true }).notNull().defaultNow(),
+    publishedBy: uuid("published_by").notNull(),
+  },
+  (t) => ({
+    // Cursor pagination on the audit-trail panel filters by course_id and
+    // orders by version DESC; this composite index keeps that query fast even
+    // for courses with thousands of snapshots.
+    courseVersionIdx: index("course_versions_course_id_version_idx").on(t.courseId, t.version),
+    courseVersionUniq: uniqueIndex("course_versions_course_id_version_uniq").on(t.courseId, t.version),
+  }),
+);
 
 export const courseMessagesTable = pgTable("course_messages", {
   id: uuid("id").primaryKey().defaultRandom(),

@@ -276,22 +276,32 @@ paths:
     get:
       operationId: listCourseVersions
       tags: [courses]
-      summary: List the last 50 checkpoints for a course
+      summary: List checkpoints for a course (audit trail), cursor-paginated newest-first
       parameters:
         - name: id
           in: path
           required: true
           schema:
             type: string
+        - name: cursor
+          in: query
+          required: false
+          description: Opaque cursor returned by a previous page; omit for the first page.
+          schema:
+            type: string
+        - name: limit
+          in: query
+          required: false
+          description: Page size (default 20, max 100).
+          schema:
+            type: integer
       responses:
         "200":
-          description: Versions
+          description: Audit trail page
           content:
             application/json:
               schema:
-                type: array
-                items:
-                  $ref: "#/components/schemas/CourseVersion"
+                $ref: "#/components/schemas/CourseVersionPage"
 
   /courses/{id}/versions/{versionId}:
     get:
@@ -1173,7 +1183,40 @@ components:
           type: string
         publishedAt:
           type: string
-      required: [id, courseId, version, label, publishedAt]
+        publisherEmail:
+          type: ["string", "null"]
+          description: Email of the user who published this checkpoint, or null if the user account has been removed.
+        publisherName:
+          type: ["string", "null"]
+          description: Full name of the user who published this checkpoint, if available.
+        summary:
+          $ref: "#/components/schemas/CourseVersionSummary"
+      required: [id, courseId, version, label, publishedAt, publisherEmail, publisherName, summary]
+
+    CourseVersionSummary:
+      type: object
+      description: Lightweight stats computed from the snapshot for the audit trail row.
+      properties:
+        moduleCount:
+          type: integer
+        pageCount:
+          type: integer
+        blockCount:
+          type: integer
+      required: [moduleCount, pageCount, blockCount]
+
+    CourseVersionPage:
+      type: object
+      description: One page of the cursor-paginated course version audit trail.
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/CourseVersion"
+        nextCursor:
+          type: ["string", "null"]
+          description: Pass back as `cursor` to fetch the next page; null when there are no more pages.
+      required: [items, nextCursor]
 
     CourseVersionDetail:
       type: object

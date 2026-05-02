@@ -1,6 +1,6 @@
 import { Router, type IRouter } from "express";
 import { db, coursesTable, modulesTable, pagesTable, blocksTable, courseMessagesTable, courseVersionsTable, usersTable } from "@workspace/db";
-import { eq, and, asc, desc } from "drizzle-orm";
+import { eq, and, asc, desc, lt } from "drizzle-orm";
 import { requireAuth } from "../../lib/auth";
 import { generateCoursePlan, generateModuleContent, generateQualityReview, refineCoursePlan } from "../../lib/claude";
 import { buildScormPackage } from "../../lib/scorm";
@@ -507,15 +507,82 @@ router.post("/courses/:id/refine-plan", requireAuth, enforceAiQuota, async (req,
 });
 
 // === Versions ===
+// Audit trail: cursor-paginated newest-first list of every checkpoint for the
+// course. Joins to users so the panel can show who published each version, and
+// derives lightweight summary stats from the stored snapshot.
 router.get("/courses/:id/versions", requireAuth, async (req, res): Promise<void> => {
   const userId = (req as unknown as AuthReq).userId;
   const id = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
   const [course] = await db.select().from(coursesTable).where(and(eq(coursesTable.id, id), eq(coursesTable.userId, userId)));
   if (!course) { res.status(404).json({ error: "Course not found" }); return; }
-  const versions = await db.select({
-    id: courseVersionsTable.id, courseId: courseVersionsTable.courseId, version: courseVersionsTable.version, label: courseVersionsTable.label, publishedAt: courseVersionsTable.publishedAt,
-  }).from(courseVersionsTable).where(eq(courseVersionsTable.courseId, id)).orderBy(desc(courseVersionsTable.version)).limit(50);
-  res.json(versions);
+
+  const cursorRaw = req.query.cursor;
+  const limitRaw = req.query.limit;
+  const limit = Math.min(100, Math.max(1, Number.parseInt(typeof limitRaw === "string" ? limitRaw : "20", 10) || 20));
+  // Cursor is the version number of the last item on the previous page; rows
+  // are ordered DESC by version so the next page is `version < cursor`.
+  const cursorVersion = typeof cursorRaw === "string" && cursorRaw.length > 0
+    ? Number.parseInt(cursorRaw, 10)
+    : null;
+
+  const conditions = cursorVersion !== null && Number.isFinite(cursorVersion)
+    ? and(eq(courseVersionsTable.courseId, id), lt(courseVersionsTable.version, cursorVersion))
+    : eq(courseVersionsTable.courseId, id);
+
+  // Fetch one extra row to detect whether more pages exist without a count query.
+  const rows = await db
+    .select({
+      id: courseVersionsTable.id,
+      courseId: courseVersionsTable.courseId,
+      version: courseVersionsTable.version,
+      label: courseVersionsTable.label,
+      publishedAt: courseVersionsTable.publishedAt,
+      snapshot: courseVersionsTable.snapshot,
+      publisherEmail: usersTable.email,
+      publisherName: usersTable.fullName,
+    })
+    .from(courseVersionsTable)
+    .leftJoin(usersTable, eq(courseVersionsTable.publishedBy, usersTable.id))
+    .where(conditions)
+    .orderBy(desc(courseVersionsTable.version))
+    .limit(limit + 1);
+
+  const hasMore = rows.length > limit;
+  const pageRows = hasMore ? rows.slice(0, limit) : rows;
+  const nextCursor = hasMore ? String(pageRows[pageRows.length - 1].version) : null;
+
+  const items = pageRows.map((r) => {
+    // Compute summary stats from the snapshot. Snapshot shape is
+    // { course, modules: [{ pages: [{ blocks: [...] }] }] } — guarded with
+    // shallow defaults so older / partial snapshots don't crash the panel.
+    const snap = (r.snapshot ?? {}) as { modules?: Array<{ pages?: Array<{ blocks?: unknown[] }> }> };
+    const modules = Array.isArray(snap.modules) ? snap.modules : [];
+    let pageCount = 0;
+    let blockCount = 0;
+    for (const m of modules) {
+      const pages = Array.isArray(m.pages) ? m.pages : [];
+      pageCount += pages.length;
+      for (const p of pages) {
+        if (Array.isArray(p.blocks)) blockCount += p.blocks.length;
+      }
+    }
+    return {
+      id: r.id,
+      courseId: r.courseId,
+      version: r.version,
+      label: r.label,
+      publishedAt: r.publishedAt,
+      publisherEmail: r.publisherEmail,
+      publisherName: r.publisherName,
+      summary: {
+        moduleCount: modules.length,
+        pageCount,
+        blockCount,
+      },
+    };
+  });
+
+  res.json({ items, nextCursor });
 });
 
 router.get("/courses/:id/versions/:vid", requireAuth, async (req, res): Promise<void> => {
