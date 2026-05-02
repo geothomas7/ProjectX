@@ -171,6 +171,92 @@ router.get(
   },
 );
 
+/**
+ * Detailed view for a single user — used by the admin user-detail
+ * panel. Returns the same fields as the list endpoint plus the most
+ * recent AI usage events so an operator can see what the user has been
+ * doing without leaving the admin app.
+ */
+router.get(
+  "/admin/users/:id",
+  requireAuth,
+  requireAdminOrOperator,
+  async (req, res): Promise<void> => {
+    const id = String(req.params.id);
+    const [user] = await db
+      .select()
+      .from(usersTable)
+      .where(eq(usersTable.id, id));
+    if (!user) {
+      res.status(404).json({ error: "User not found" });
+      return;
+    }
+
+    // Denormalised counts + last 20 AI calls for the detail panel.
+    const stats = await db.execute<{
+      course_count: number;
+      ai_usage_7d: number;
+      ai_cost_7d: number;
+      last_active: string | null;
+    }>(sql`
+      SELECT
+        (SELECT COUNT(*) FROM courses WHERE user_id = ${id})::int AS course_count,
+        (SELECT COUNT(*) FROM ai_usage_events
+           WHERE user_id = ${id} AND created_at >= now() - interval '7 days')::int AS ai_usage_7d,
+        COALESCE((SELECT SUM(cost_usd) FROM ai_usage_events
+           WHERE user_id = ${id} AND created_at >= now() - interval '7 days'), 0)::float8 AS ai_cost_7d,
+        (SELECT MAX(created_at) FROM ai_usage_events WHERE user_id = ${id}) AS last_active
+    `);
+    const recent = await db.execute<{
+      id: string;
+      created_at: string;
+      task_type: string | null;
+      model_id: string | null;
+      status: string | null;
+      cost_usd: number | null;
+      latency_ms: number | null;
+    }>(sql`
+      SELECT id, created_at, task_type, model_id, status, cost_usd, latency_ms
+      FROM ai_usage_events
+      WHERE user_id = ${id}
+      ORDER BY created_at DESC
+      LIMIT 20
+    `);
+
+    const s = stats.rows[0];
+    res.json({
+      user: {
+        id: user.id,
+        email: user.email,
+        fullName: user.fullName,
+        orgName: user.orgName,
+        plan: user.plan,
+        isAdmin: user.isAdmin,
+        isOperator: user.isOperator,
+        suspended: user.suspended,
+        suspendedReason: user.suspendedReason,
+        deletedAt: user.deletedAt,
+        createdAt: user.createdAt,
+      },
+      stats: {
+        courseCount: s?.course_count ?? 0,
+        aiUsage7d: s?.ai_usage_7d ?? 0,
+        aiCost7d: s?.ai_cost_7d ?? 0,
+        lastActive: s?.last_active ?? null,
+      },
+      recentEvents: recent.rows.map((r) => ({
+        id: r.id,
+        createdAt: r.created_at,
+        taskType: r.task_type,
+        modelId: r.model_id,
+        status: r.status,
+        costUsd: r.cost_usd,
+        latencyMs: r.latency_ms,
+      })),
+    });
+  },
+);
+
 router.patch(
   "/admin/users/:id",
   requireAuth,

@@ -106,6 +106,47 @@ router.get(
   },
 );
 
+/**
+ * Single-key fetch — same masked shape as the list endpoint, just for
+ * one row. Lets the UI reload after a save without re-fetching every
+ * setting.
+ */
+router.get(
+  "/admin/settings/:key",
+  requireAuth,
+  requireAdmin,
+  async (req, res): Promise<void> => {
+    const key = String(req.params.key);
+    if (!ALLOWED_KEYS.has(key)) {
+      res.status(400).json({ error: "Unknown settings key" });
+      return;
+    }
+    const [row] = await db
+      .select()
+      .from(platformSettingsTable)
+      .where(eq(platformSettingsTable.key, key));
+    if (SECRET_KEYS.has(key)) {
+      const v = (row?.value as { value?: string } | undefined)?.value;
+      res.json({
+        setting: {
+          isSet: Boolean(v),
+          masked: mask(v),
+          updatedAt: row?.updatedAt ?? null,
+          updatedBy: row?.updatedBy ?? null,
+        },
+      });
+      return;
+    }
+    res.json({
+      setting: {
+        value: row?.value ?? null,
+        updatedAt: row?.updatedAt ?? null,
+        updatedBy: row?.updatedBy ?? null,
+      },
+    });
+  },
+);
+
 router.put(
   "/admin/settings/:key",
   requireAuth,

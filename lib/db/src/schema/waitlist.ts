@@ -1,6 +1,25 @@
-import { pgTable, text, uuid, timestamp, index } from "drizzle-orm/pg-core";
+import {
+  pgEnum,
+  pgTable,
+  text,
+  uuid,
+  timestamp,
+  index,
+} from "drizzle-orm/pg-core";
 import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod/v4";
+
+/**
+ * Strict enum for waitlist status. Backed by a Postgres ENUM type
+ * (`waitlist_status`) so invalid values are rejected at the DB level,
+ * not just in the API layer.
+ */
+export const waitlistStatusEnum = pgEnum("waitlist_status", [
+  "new",
+  "contacted",
+  "admitted",
+  "declined",
+]);
 
 /**
  * Waitlist signups collected from the marketing site (or added manually
@@ -20,8 +39,7 @@ export const waitlistEntriesTable = pgTable(
     country: text("country"),
     trainingNeed: text("training_need"),
     source: text("source").notNull().default("web"),
-    // 'new' | 'contacted' | 'admitted' | 'declined'
-    status: text("status").notNull().default("new"),
+    status: waitlistStatusEnum("status").notNull().default("new"),
     notes: text("notes"),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow().$onUpdate(() => new Date()),
