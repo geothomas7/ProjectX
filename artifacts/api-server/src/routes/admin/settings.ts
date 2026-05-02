@@ -226,10 +226,13 @@ router.post(
       return;
     }
 
+    // Use the real `welcome` template so the operator sees exactly what
+    // a brand-new user would receive. The recipient name falls back to
+    // the local-part of the address.
     const result = await sendEmail({
       to,
-      template: "test",
-      data: { recipient: to },
+      template: "welcome",
+      data: { fullName: (to.split("@")[0] || "there") + " (test)" },
       userId: meId,
     });
 
@@ -249,7 +252,7 @@ router.post(
       res.json({
         ok: true,
         message:
-          `No Resend key configured — printed to the API server console instead (sent to ${to}).`,
+          `Console-only fallback (dev/test environment) — preview printed to the API server log instead of sending to ${to}.`,
       });
       return;
     }

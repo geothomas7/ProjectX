@@ -240,31 +240,33 @@ export async function sendEmail(args: SendEmailArgs): Promise<EmailResult> {
     }
   };
 
-  // Dev-only console fallback. Production with a missing key is treated
-  // as a hard failure so it surfaces in monitoring rather than silently
-  // dropping mail.
+  // Console-only fallback for ALL non-production environments. The task
+  // spec is explicit: a configured RESEND_API_KEY in dev/test must NOT
+  // accidentally send real mail. We log the rendered preview, write a
+  // `skipped` row to email_log, and return success without ever touching
+  // Resend. Production is the only environment that talks to the network.
+  if (process.env.NODE_ENV !== "production") {
+    const reason = apiKey
+      ? "console-only fallback (NODE_ENV !== production)"
+      : "RESEND_API_KEY not configured (dev console fallback)";
+    logger.info(
+      {
+        to,
+        from,
+        template: args.template,
+        subject: rendered.subject,
+        // Print just a snippet so the dev console isn't flooded with HTML.
+        preview: rendered.text.slice(0, 240),
+      },
+      `[email] ${reason}`,
+    );
+    await recordOutcome("skipped", { error: reason });
+    return { ok: true, status: "skipped", reason };
+  }
+
+  // Production with a missing key is a hard failure so it surfaces in
+  // monitoring rather than silently dropping mail.
   if (!apiKey) {
-    if (process.env.NODE_ENV !== "production") {
-      logger.info(
-        {
-          to,
-          from,
-          template: args.template,
-          subject: rendered.subject,
-          // Print just a snippet so the dev console isn't flooded with HTML.
-          preview: rendered.text.slice(0, 240),
-        },
-        "[email] console fallback (RESEND_API_KEY not configured)",
-      );
-      await recordOutcome("skipped", {
-        error: "RESEND_API_KEY not configured (dev console fallback)",
-      });
-      return {
-        ok: true,
-        status: "skipped",
-        reason: "RESEND_API_KEY not configured (dev console fallback)",
-      };
-    }
     const error = "RESEND_API_KEY not configured";
     await recordOutcome("failed", { error });
     return { ok: false, status: "failed", error };

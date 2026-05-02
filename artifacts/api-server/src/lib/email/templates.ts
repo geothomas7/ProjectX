@@ -15,8 +15,7 @@ export type TemplateId =
   | "waitlist_confirmation"
   | "waitlist_admitted"
   | "course_generation_complete"
-  | "payment_confirmation"
-  | "test";
+  | "payment_confirmation";
 
 export type TemplateData = Record<string, unknown>;
 
@@ -238,31 +237,12 @@ export function renderPaymentConfirmation(data: TemplateData): RenderedEmail {
   });
 }
 
-export function renderTest(data: TemplateData): RenderedEmail {
-  const name = String(data.recipient || "operator");
-  return compose({
-    subject: "CourseAI test email",
-    preheader: "If you're reading this, Resend is wired correctly.",
-    heading: "Resend is wired correctly.",
-    bodyHtml: `
-      <p>This is a test email from the CourseAI admin Settings page,
-         sent to <strong>${escape(name)}</strong>.</p>
-      <p>If you can read this, your Resend API key is valid, your "from"
-         address is verified, and the transactional email pipeline is
-         working end-to-end.</p>
-    `,
-    footer:
-      "Sent from /admin/settings — only platform admins can trigger this email.",
-  });
-}
-
 const REGISTRY: Record<TemplateId, (d: TemplateData) => RenderedEmail> = {
   welcome: renderWelcome,
   waitlist_confirmation: renderWaitlistConfirmation,
   waitlist_admitted: renderWaitlistAdmitted,
   course_generation_complete: renderCourseGenerationComplete,
   payment_confirmation: renderPaymentConfirmation,
-  test: renderTest,
 };
 
 export function renderTemplate(
