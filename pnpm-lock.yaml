@@ -707,6 +707,15 @@ importers:
 
   scripts:
     dependencies:
+      '@clerk/backend':
+        specifier: ^3.2.12
+        version: 3.2.12
+      '@workspace/db':
+        specifier: workspace:*
+        version: link:../lib/db
+      drizzle-orm:
+        specifier: 'catalog:'
+        version: 0.45.1(@types/pg@8.18.0)(pg@8.20.0)
       stripe:
         specifier: ^22.0.2
         version: 22.0.2(@types/node@25.3.5)
