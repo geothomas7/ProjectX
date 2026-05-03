@@ -339,7 +339,7 @@ function buildPlanningPromptFromIntake(
   }
   lines.push("");
   lines.push(
-    "Use the original prompt and the intake answers together when drafting the course plan. For any field marked 'Decide for me', make a sensible default based on the audience and topic.",
+    "Use the original prompt and the intake answers together when drafting the course plan. Any answer containing the token DECIDE_FOR_ME (decide_for_me: true) was explicitly delegated to you — pick a sensible default based on the audience and topic, and call out the choice you made in the plan description.",
   );
   return lines.join("\n");
 }
@@ -347,7 +347,12 @@ function buildPlanningPromptFromIntake(
 function renderAnswer(q: IntakeQuestion, a: unknown): string | null {
   if (a === undefined || a === null) return q.required ? "(no answer)" : null;
   if (typeof a === "object" && a !== null && (a as Record<string, unknown>).decideForMe === true) {
-    return "Decide for me";
+    // Preserve the structured signal end-to-end. The planner is instructed
+    // (in the appended directive below) to treat any line containing the
+    // exact token DECIDE_FOR_ME as an explicit ask to make a sensible
+    // default — rather than reading the literal string "Decide for me" as
+    // the user's preference.
+    return `DECIDE_FOR_ME (decide_for_me: true) — pick a sensible default for this field.`;
   }
   if (Array.isArray(a)) {
     if (a.length === 0) return null;

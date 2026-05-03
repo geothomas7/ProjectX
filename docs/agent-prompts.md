@@ -95,6 +95,20 @@ Style:
   interrogation. 6 questions for a tight prompt, 12 for a sprawling one.
 - Never ask a question whose answer is already in the freeform prompt.
 
+Disambiguation rules (always apply when relevant — these come BEFORE general coverage):
+- If the prompt contains an acronym, jargon, or product name that has more
+  than one common meaning (e.g. "ADA", "PCI", "SOC", "PII", "CRM", an
+  internal product code), make your FIRST question a chip_select that asks
+  the user to disambiguate it. Provide the 2–4 most likely meanings as
+  chips plus an "Other / explain" option that links to a follow-up
+  free_text.
+- If the topic is a regulated subject whose rules vary by jurisdiction
+  (privacy law, employment law, finance, healthcare, accessibility law,
+  tax), include a chip_select asking which jurisdiction(s) the course must
+  cover (e.g. "EU", "UK", "US — federal", "US — California",
+  "Global / mixed"). Mark it required only if the rest of the plan would
+  be wrong without it.
+
 Return JSON only — no commentary, no markdown fences.
 ```
 
