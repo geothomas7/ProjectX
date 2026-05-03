@@ -93,6 +93,16 @@ function totalCharsIn(messages: ChatMessage[]): number {
   return messages.reduce((acc, m) => acc + (m.content?.length ?? 0), 0);
 }
 
+/**
+ * Estimate input tokens directly from the concatenated message char count.
+ * Avoids the trap of stringifying the count itself before estimating, which
+ * would massively undercount real prompts (a 4000-char prompt would otherwise
+ * be reported as ~1 token instead of ~1000).
+ */
+function estimateInputTokens(messages: ChatMessage[]): number {
+  return Math.max(1, Math.ceil(totalCharsIn(messages) / 4));
+}
+
 /** POST /v1/chat — non-streaming chat completion. */
 router.post("/v1/chat", async (req: Request, res: Response) => {
   const parsed = ChatBody.safeParse(req.body);
@@ -125,7 +135,7 @@ router.post("/v1/chat", async (req: Request, res: Response) => {
     const latencyMs = Date.now() - started;
     const status: "ok" | "ok_estimated_tokens" =
       result.inputTokens != null && result.outputTokens != null ? "ok" : "ok_estimated_tokens";
-    const inTok = result.inputTokens ?? estimateTokens(String(totalCharsIn(messages)));
+    const inTok = result.inputTokens ?? estimateInputTokens(messages);
     const outTok = result.outputTokens ?? estimateTokens(result.text);
     const costUsd = computeCostUsd(decision.modelId, inTok, outTok);
     await logUsage({
@@ -233,7 +243,7 @@ router.post("/v1/chat/stream", async (req: Request, res: Response) => {
         const latencyMs = Date.now() - started;
         const status: "ok" | "ok_estimated_tokens" =
           inputTokens != null && outputTokens != null ? "ok" : "ok_estimated_tokens";
-        const inTok = inputTokens ?? estimateTokens(String(totalCharsIn(messages)));
+        const inTok = inputTokens ?? estimateInputTokens(messages);
         const outTok = outputTokens ?? estimateTokens(ev.response.text || textOut);
         const costUsd = computeCostUsd(decision.modelId, inTok, outTok);
         await logUsage({
