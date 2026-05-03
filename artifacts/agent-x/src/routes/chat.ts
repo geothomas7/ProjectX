@@ -407,10 +407,21 @@ router.post("/v1/chat/stream", async (req: Request, res: Response) => {
       toolChoice: body.toolChoice,
     });
 
+    // SAFETY: buffer text deltas server-side instead of forwarding them
+    // immediately. checkOutput cannot run until the model is finished,
+    // so any token we forward early would bypass moderation. We still
+    // forward `tool_call` events live (those carry no model prose) and
+    // emit a periodic `progress` heartbeat so the UI knows the request
+    // is still alive without leaking content.
+    let lastHeartbeat = Date.now();
     for await (const ev of stream) {
       if (ev.type === "text") {
         textOut += ev.delta;
-        send("text", { delta: ev.delta });
+        const now = Date.now();
+        if (now - lastHeartbeat > 1000) {
+          send("progress", { chars: textOut.length });
+          lastHeartbeat = now;
+        }
       } else if (ev.type === "tool_call") {
         send("tool_call", {
           index: ev.index,
@@ -442,9 +453,17 @@ router.post("/v1/chat/stream", async (req: Request, res: Response) => {
             errorCode: `${outputDecision.reason}:${outputDecision.detail ?? ""}`.slice(0, 200),
           });
           void maybeFlagUser({ userId: body.userId, reason: outputDecision.reason ?? "blocked_output" });
+          // No buffered text is forwarded — the user only ever sees the
+          // refusal copy.
           send("blocked", { reason: outputDecision.reason, userMessage: outputDecision.userMessage });
           send("done", { ...refusalEnvelope(outputDecision.reason ?? "unsafe_output", outputDecision.userMessage ?? ""), decision, inputTokens: inTok, outputTokens: outTok, costUsd, latencyMs });
           break;
+        }
+
+        // Safe — flush the buffered text now as a single delta so existing
+        // clients that listen for `text` events still render it.
+        if (finalText.length > 0) {
+          send("text", { delta: finalText });
         }
 
         const status: "ok" | "ok_estimated_tokens" =

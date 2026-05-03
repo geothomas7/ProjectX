@@ -12,7 +12,7 @@ import {
   extractJson,
   parseClarifyingQuestion,
 } from "./prompts";
-import { withSafetyPreamble, checkOutput } from "../safety";
+import { withSafetyPreamble, checkInput, checkOutput } from "../safety";
 
 /**
  * In-process wrappers around the LLM tasks the orchestrator's tools call.
@@ -55,6 +55,13 @@ interface RunInternalOpts {
   maxTokens: number;
   userId: string;
   courseId?: string;
+  /**
+   * Extra text fields that originated from the user (uploaded source
+   * docs, course outline pasted from a brief, etc.). Scanned for
+   * prompt injection alongside `user` so PDFs / source materials
+   * can't smuggle override instructions through tool-invoked calls.
+   */
+  sourceTexts?: string[];
 }
 
 /** One LLM call + usage logging. Returns the raw text. */
@@ -66,6 +73,28 @@ export async function runInternalTask(opts: RunInternalOpts): Promise<string> {
   ];
   const started = Date.now();
   try {
+    // SAFETY: same input gate as /v1/chat. Without this, tool-invoked
+    // model calls (plan, refine, rewrite, review, etc.) would be a
+    // documented bypass around the on-topic / prompt-injection checks.
+    const inDec = await checkInput({
+      userText: opts.user,
+      sourceTexts: opts.sourceTexts,
+    });
+    if (inDec.blocked) {
+      await logUsage({
+        userId: opts.userId,
+        courseId: opts.courseId,
+        taskType: decision.taskType,
+        decision,
+        inputTokens: 0,
+        outputTokens: 0,
+        costUsd: 0,
+        latencyMs: Date.now() - started,
+        status: "blocked_input",
+        errorCode: `${inDec.reason}:${inDec.detail ?? ""}`.slice(0, 200),
+      });
+      throw new SafetyRefusalError(inDec.reason ?? "unsafe_input", inDec.userMessage ?? "");
+    }
     const provider = getProvider(decision.provider);
     const result = await provider.chat({
       modelId: decision.modelId,
