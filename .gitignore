@@ -47,6 +47,18 @@ Thumbs.db
 # Replit
 .cache/
 .local/
+.upm/
+
+# Per-artifact build outputs (root `dist` already covered above)
+artifacts/*/dist/
+artifacts/*/dist-ssr/
+
+# User-uploaded research / brand assets — kept out of source control
+attached_assets/
+
+# Local env files (commit only `.env.example`)
+.env*
+!.env.example
 
 # Playwright + test outputs
 /test-results/

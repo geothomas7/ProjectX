@@ -23,7 +23,7 @@ CourseAI is a pnpm workspace monorepo built with TypeScript, Node.js 24, and pnp
 - **Database migration workflow:** schema changes flow through `drizzle-kit push` (no generated migration files). Ad-hoc data backfills that don't fit the `push` model — one-shot UPDATEs after a token rename, seeding lookup rows, etc. — go in `lib/db/migrations/*.sql` and are applied by the runner at `lib/db/migrations/run.mjs`, which tracks applied files in the `_app_migrations` table. Both steps are wired into `scripts/post-merge.sh` so they run automatically after every task merge in dev and on every deploy in prod.
 - **Migration off Replit:** see `MIGRATION.md` for the full playbook (env-var inventory in `.env.example`, target stack, per-component steps, rollback notes). The provider-interface refactor is intentionally deferred until closer to migration day.
 - Auth is handled by Clerk (Google and email/password), integrating with `@clerk/express` and `@clerk/react`.
-- AI functionalities are powered by Anthropic Claude (claude-sonnet-4-5) via an internal AI gateway (`lib/aiGateway.ts`) for intelligent model routing, pricing, and usage logging.
+- AI functionalities are powered by Anthropic Claude (claude-sonnet-4-5) via the internal AI gateway service `artifacts/agent-x` (routing rules in `artifacts/agent-x/src/lib/router.ts`) for intelligent model routing, pricing, and usage logging. `api-server` has no provider keys of its own — everything goes through Agent X.
 - SCORM 1.2 export functionality is implemented using JSZip, creating a vanilla JS player within the ZIP.
 - Branding elements (`logo_url`, `primary_color`, `accent_color`) are user-configurable and applied to course exports.
 - Generation progress is streamed in real-time, providing per-module status updates and clarifying questions as they arise.
@@ -42,6 +42,10 @@ CourseAI is a pnpm workspace monorepo built with TypeScript, Node.js 24, and pnp
 - Brand Direction C — "Warm Professional" — is the approved platform brand. Slate blue (`#2B4B6F`) primary on warm stone (`#F6F5F3`) background with warm amber (`#C47A2E`) decorative accent and dark amber (`#7A4800`) for amber text-on-surface. Typography is DM Sans (display, applied to all `h1`–`h6`) plus Inter (body). Tokens live in `artifacts/course-builder/src/index.css`; the Clerk auth surfaces use the same palette via `clerkAppearance` in `App.tsx`. The historical Direction A and B drafts remain in `BRAND.md` and on the canvas for reference.
 - Per-user branding overrides on `/settings/branding` are unchanged — the rollout only changes the platform default and the fallback used when no override is set.
 - The platform is designed for accessibility and mobile responsiveness.
+
+## Repo + GitHub
+
+For repo layout, the local-run guide for the support person, and the "first push from Replit to GitHub" callout, see [`README.md`](README.md). Day-to-day workflow (branching, schema changes, OpenAPI codegen, commit conventions) lives in [`CONTRIBUTING.md`](CONTRIBUTING.md). The migration-off-Replit playbook is [`MIGRATION.md`](MIGRATION.md), and every env var is documented in [`.env.example`](.env.example).
 
 ## External Dependencies
 
