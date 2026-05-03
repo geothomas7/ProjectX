@@ -129,7 +129,7 @@ pnpm --filter @workspace/db push
 pnpm --filter @workspace/scripts exec tsx ./src/seed-demo-data.ts
 ```
 
-Then start whichever service you need. **Every service requires `PORT`** on its command line. The two Vite-based web apps (`course-builder` and `scorm-converter`) **also require `BASE_PATH`**. Anything missing throws a clear error on startup.
+Then start whichever service you need. **Every service requires `PORT`** on its command line. The three Vite-based artifacts (`course-builder`, `scorm-converter`, and `mockup-sandbox`) **also require `BASE_PATH`**. Anything missing throws a clear error on startup.
 
 ```bash
 # API server (the backend) — needs PORT only
@@ -173,7 +173,7 @@ Some things only work cleanly inside the Replit dev workspace. If you hit one of
 
 | Feature | What happens locally | Why / workaround |
 |---|---|---|
-| **Image uploads + AI image generation + SCORM download URLs** | Returns errors or 404s unless you point at an actual storage backend. | The api-server uses `@replit/object-storage`, which talks to a Replit-only sidecar at `http://127.0.0.1:1106`. Off Replit, that host doesn't exist. Workaround: stand up an S3-compatible backend (e.g. MinIO) and replace `objectStorage.ts` — see `MIGRATION.md` §5. For most support repros, skip uploads. |
+| **Image uploads + AI image generation + SCORM download URLs** | Returns errors or 404s unless you point at an actual storage backend. | The api-server uses `@google-cloud/storage` configured to talk to the Replit object-storage sidecar at `http://127.0.0.1:1106`. Off Replit, that host doesn't exist. Workaround: stand up an S3-compatible backend (e.g. MinIO) and replace `objectStorage.ts` — see `MIGRATION.md` §5. For most support repros, skip uploads. |
 | **Stripe billing (checkout, webhooks, plan flips)** | **Not supported locally.** The credential lookup goes through the Replit Stripe Connector, and Stripe's webhooks can't reach `http://localhost`. `api-server` logs a Stripe init warning at boot — that's expected. | **Do all billing testing inside the Replit dev workspace**, where the Connector and the managed webhook endpoint already work. Don't try to wire a tunnel from your laptop. |
 | **AI text/image generation** | Fails unless you provide AI Integrations env vars. | The Replit AI Integrations proxy isn't reachable off Replit. Set `AI_INTEGRATIONS_OPENROUTER_*` to a real OpenRouter key + `https://openrouter.ai/api/v1`, and `AI_INTEGRATIONS_OPENAI_*` to a real OpenAI key + `https://api.openai.com/v1`. |
 | **Email (Resend)** | In `NODE_ENV=development` the api-server **stubs** sending and logs the email body to stdout. | Intentional — search the api-server logs for the email contents during a flow you're testing. |
