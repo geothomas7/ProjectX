@@ -129,7 +129,21 @@ pnpm --filter @workspace/db push
 pnpm --filter @workspace/scripts exec tsx ./src/seed-demo-data.ts
 ```
 
-Then start whichever service you need. **Every service requires `PORT`** on its command line. The three Vite-based artifacts (`course-builder`, `scorm-converter`, and `mockup-sandbox`) **also require `BASE_PATH`**. Anything missing throws a clear error on startup.
+Then start whichever service you need.
+
+**Important: load `.env.local` first.** None of the Node services auto-read `.env.local` — pnpm/Node doesn't do that by itself. Pick one of:
+
+```bash
+# Option A — load it into the current shell once, then run any service:
+set -a; source .env.local; set +a
+
+# Option B — install dotenv-cli once, then prefix every command:
+npm install -g dotenv-cli
+# then run services like:
+dotenv -e .env.local -- pnpm --filter @workspace/api-server dev
+```
+
+**Every service requires `PORT`** on its command line. The three Vite-based artifacts (`course-builder`, `scorm-converter`, and `mockup-sandbox`) **also require `BASE_PATH`**. Anything missing throws a clear error on startup.
 
 ```bash
 # API server (the backend) — needs PORT only
