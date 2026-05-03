@@ -361,7 +361,10 @@ export const IntakeQuestionType = {
 export interface IntakeQuestion {
   id: string;
   label: string;
-  helpText?: string;
+  /** Optional one-sentence explanation rendered under the label. */
+  help_text?: string;
+  /** Placeholder text for free_text / link_input / file_upload prompts. */
+  placeholder?: string;
   type: IntakeQuestionType;
   options?: string[];
   subjective: boolean;

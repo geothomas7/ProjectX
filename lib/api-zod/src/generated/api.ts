@@ -143,7 +143,18 @@ export const PlanCourseResponse = zod.object({
       zod.object({
         id: zod.string(),
         label: zod.string(),
-        helpText: zod.string().optional(),
+        help_text: zod
+          .string()
+          .optional()
+          .describe(
+            "Optional one-sentence explanation rendered under the label.",
+          ),
+        placeholder: zod
+          .string()
+          .optional()
+          .describe(
+            "Placeholder text for free_text \/ link_input \/ file_upload prompts.",
+          ),
         type: zod.enum([
           "chip_select",
           "multi_select",
@@ -174,7 +185,18 @@ export const GetCourseIntakeResponse = zod.object({
       zod.object({
         id: zod.string(),
         label: zod.string(),
-        helpText: zod.string().optional(),
+        help_text: zod
+          .string()
+          .optional()
+          .describe(
+            "Optional one-sentence explanation rendered under the label.",
+          ),
+        placeholder: zod
+          .string()
+          .optional()
+          .describe(
+            "Placeholder text for free_text \/ link_input \/ file_upload prompts.",
+          ),
         type: zod.enum([
           "chip_select",
           "multi_select",

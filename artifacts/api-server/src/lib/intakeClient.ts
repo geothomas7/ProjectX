@@ -18,7 +18,8 @@ export type IntakeQuestionType =
 export interface IntakeQuestion {
   id: string;
   label: string;
-  helpText?: string;
+  help_text?: string;
+  placeholder?: string;
   type: IntakeQuestionType;
   options?: string[];
   subjective: boolean;

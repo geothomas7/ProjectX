@@ -211,7 +211,7 @@ function QuestionField({ question, value, onChange, courseId }: FieldProps) {
           {question.label}
           {question.required && <span className="text-destructive ml-1" aria-label="required">*</span>}
         </Label>
-        {question.helpText && <p className="text-sm text-muted-foreground mt-1">{question.helpText}</p>}
+        {question.help_text && <p className="text-sm text-muted-foreground mt-1">{question.help_text}</p>}
       </div>
 
       {isDecided ? (
@@ -266,7 +266,7 @@ function FieldBody({ question, value, onChange, courseId }: FieldProps) {
           value={(value as string | undefined) ?? ""}
           onChange={(e) => onChange(e.target.value)}
           className="min-h-[100px] resize-none"
-          placeholder="Type your answer…"
+          placeholder={question.placeholder ?? "Type your answer…"}
           data-testid={`input-${question.id}`}
         />
       );
@@ -393,7 +393,7 @@ function LinkInput({
               add();
             }
           }}
-          placeholder="https://…"
+          placeholder={question.placeholder ?? "https://…"}
           data-testid={`input-${question.id}`}
         />
         <Button type="button" variant="outline" size="default" onClick={add} className="gap-1">

@@ -1426,8 +1426,12 @@ components:
           type: string
         label:
           type: string
-        helpText:
+        help_text:
           type: string
+          description: Optional one-sentence explanation rendered under the label.
+        placeholder:
+          type: string
+          description: Placeholder text for free_text / link_input / file_upload prompts.
         type:
           type: string
           enum: [chip_select, multi_select, free_text, file_upload, link_input]

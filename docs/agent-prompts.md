@@ -39,7 +39,8 @@ Return ONLY valid JSON in this exact shape:
     {
       "id": "snake_case_id",
       "label": "Short question text shown to the user",
-      "helpText": "Optional one-sentence explanation",
+      "help_text": "Optional one-sentence explanation",
+      "placeholder": "Optional placeholder for free_text / link_input fields",
       "type": "chip_select" | "multi_select" | "free_text" | "file_upload" | "link_input",
       "options": ["Chip 1", "Chip 2"],
       "subjective": true,
