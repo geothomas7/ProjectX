@@ -14,6 +14,7 @@ import { getGetCourseQueryKey, getListCourseVersionsQueryKey } from "@workspace/
 import { useDocumentTitle } from "@/hooks/use-document-title";
 import { ClarifyingChips } from "@/components/ClarifyingChips";
 import { UniversalChatPanel } from "@/components/UniversalChatPanel";
+import { SourceMaterials } from "@/components/SourceMaterials";
 
 interface LocalModule {
   id: string;
@@ -367,6 +368,10 @@ export default function Plan() {
             </div>
           </CardContent>
         </Card>
+
+        {/* Task #78 — Source materials uploaded during intake. Renders
+            nothing when there are no files. */}
+        <SourceMaterials files={(course.courseBrief as Record<string, unknown>)?.intakeFiles} />
 
         {/* Course Brief */}
         <Card>

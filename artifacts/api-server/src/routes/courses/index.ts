@@ -9,6 +9,7 @@ import { publishGenerationEvent, subscribeToGenerationEvents, requestAbort, shou
 import { runAgentTurn, snapshotIfMutating } from "../../lib/agent/proxy";
 import { generateIntakeQuestionnaire, type IntakeQuestionnaire, type IntakeQuestion } from "../../lib/intakeClient";
 import { ObjectStorageService, ObjectNotFoundError } from "../../lib/objectStorage";
+import { extractIntakeFilesFromAnswers, renderExtractedFilesForPrompt, type ExtractedFile } from "../../lib/intakeFileText";
 import { setObjectAclPolicy } from "../../lib/objectAcl";
 import {
   enforceAiQuota,
@@ -204,7 +205,23 @@ router.post("/courses/:id/intake/submit", requireAuth, enforceAiQuota, async (re
 
   const baseBrief = (course.courseBrief as Record<string, unknown>) ?? {};
   const originalPrompt = (baseBrief.prompt as string) ?? "";
-  const combinedPrompt = buildPlanningPromptFromIntake(originalPrompt, questionnaire.questions, answers as Record<string, unknown>);
+
+  // Task #78 — extract text from any PDF/DOCX uploads so the planner reads
+  // the actual source material, not just the file names. We persist the
+  // metadata (without the extracted text bodies) in courseBrief.intakeFiles
+  // so Plan/Editor can render a "Source materials" sidebar with download
+  // links. The bodies themselves stay out of the brief — they can be 30KB
+  // and the brief travels with every course-list response.
+  let extractedFiles: ExtractedFile[] = [];
+  try {
+    extractedFiles = await extractIntakeFilesFromAnswers(answers as Record<string, unknown>);
+  } catch (err) {
+    req.log?.warn?.({ err }, "intake file extraction failed; continuing without source-material text");
+  }
+  const filesPromptBlock = renderExtractedFilesForPrompt(extractedFiles);
+  const combinedPrompt =
+    buildPlanningPromptFromIntake(originalPrompt, questionnaire.questions, answers as Record<string, unknown>) +
+    (filesPromptBlock ? "\n\n" + filesPromptBlock : "");
 
   // Persist answers BEFORE the plan call so we can recover from a flaky
   // model failure: the user can retry without re-typing.
@@ -236,6 +253,19 @@ router.post("/courses/:id/intake/submit", requireAuth, enforceAiQuota, async (re
     ...baseBrief,
     prompt: originalPrompt,
     intakeAnswers: answers,
+    // Task #78 — strip extracted text bodies; only file metadata + flags
+    // live in the brief so Plan/Editor can render a "Source materials"
+    // sidebar with download links. Bodies can be 30KB and the brief
+    // ships with every course-list response.
+    intakeFiles: extractedFiles.map((f) => ({
+      src: f.src,
+      name: f.name,
+      size: f.size,
+      contentType: f.contentType,
+      extractedChars: f.text.length,
+      truncated: f.truncated,
+      error: f.error ?? null,
+    })),
     audienceLevel: plan.inferredAudienceLevel,
     courseLength: plan.inferredCourseLength,
     style: plan.inferredStyle,

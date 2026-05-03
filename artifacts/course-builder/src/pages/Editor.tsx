@@ -33,6 +33,7 @@ import {
 import { EditorBlock, DEFAULT_BLOCK_CONTENT } from "@/components/blocks/EditorBlock";
 import { useDocumentTitle } from "@/hooks/use-document-title";
 import { UniversalChatPanel } from "@/components/UniversalChatPanel";
+import { SourceMaterials } from "@/components/SourceMaterials";
 import { Popover, PopoverAnchor, PopoverContent } from "@/components/ui/popover";
 import { useAuth } from "@/contexts/AuthContext";
 import { useUpdateMe, getGetMeQueryKey } from "@workspace/api-client-react";
@@ -602,6 +603,11 @@ export default function Editor() {
               </div>
             );
           })}
+          {/* Task #78 — Source materials uploaded during intake. Renders
+              nothing when there are no files. */}
+          <div className="pt-2">
+            <SourceMaterials files={(course?.courseBrief as Record<string, unknown> | undefined)?.intakeFiles} />
+          </div>
         </div>
       </ScrollArea>
       <div className="p-3 border-t shrink-0">
