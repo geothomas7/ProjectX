@@ -314,6 +314,23 @@ export async function deleteWaitlistEntry(id: string): Promise<void> {
   );
 }
 
+export type RoutingSnapshot = {
+  rules: Array<{ taskType: string; provider: string; modelId: string }>;
+  resolution: string[];
+  providers: string[];
+  pricing: Array<{
+    provider: string;
+    modelId: string;
+    inputPer1M: number;
+    outputPer1M: number;
+  }>;
+};
+
+export async function fetchRouting(): Promise<RoutingSnapshot> {
+  const r = await fetch(api("/admin/routing"), { credentials: "include" });
+  return jsonOrThrow<RoutingSnapshot>(r);
+}
+
 export async function fetchAiUsage(days: number): Promise<AiUsageSummary> {
   const r = await fetch(api(`/admin/ai-usage/summary?days=${days}`), {
     credentials: "include",

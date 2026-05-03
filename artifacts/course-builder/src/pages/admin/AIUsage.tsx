@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { fetchAiUsage } from "@/lib/admin";
+import { fetchAiUsage, fetchRouting } from "@/lib/admin";
 import { AdminLayout } from "./AdminLayout";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -38,6 +38,19 @@ export default function AdminAIUsage() {
     queryKey: ["admin", "ai-usage", days],
     queryFn: () => fetchAiUsage(days),
   });
+  const routing = useQuery({
+    queryKey: ["admin", "routing"],
+    queryFn: fetchRouting,
+    retry: false,
+    staleTime: 60_000,
+  });
+  const pricingByModel = useMemo(() => {
+    const m = new Map<string, { inputPer1M: number; outputPer1M: number }>();
+    for (const p of routing.data?.pricing ?? []) {
+      m.set(`${p.provider}::${p.modelId}`, p);
+    }
+    return m;
+  }, [routing.data]);
 
   const totalCost = useMemo(
     () =>
@@ -99,6 +112,74 @@ export default function AdminAIUsage() {
           </span>
         </div>
       </div>
+
+      <Card className="mb-4" data-testid="routing-card">
+        <CardHeader>
+          <CardTitle className="text-base">
+            Agent X routing{" "}
+            <span className="text-xs font-normal text-muted-foreground">
+              (read-only — edit in artifacts/agent-x/src/lib/router.ts)
+            </span>
+          </CardTitle>
+        </CardHeader>
+        <CardContent className="p-0">
+          {routing.isLoading ? (
+            <div className="p-6">
+              <Skeleton className="h-32" />
+            </div>
+          ) : routing.isError ? (
+            <div className="p-6 text-sm text-destructive" data-testid="routing-error">
+              Couldn’t reach Agent X. The gateway may be down — chat and embed
+              calls will fail until it returns.
+            </div>
+          ) : (
+            <>
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>Task type</TableHead>
+                    <TableHead>Provider</TableHead>
+                    <TableHead>Model</TableHead>
+                    <TableHead className="text-right">Input / 1M</TableHead>
+                    <TableHead className="text-right">Output / 1M</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {routing.data!.rules.map((r) => {
+                    const p = pricingByModel.get(`${r.provider}::${r.modelId}`);
+                    return (
+                      <TableRow key={r.taskType}>
+                        <TableCell className="font-mono text-xs">
+                          {r.taskType}
+                        </TableCell>
+                        <TableCell>{r.provider}</TableCell>
+                        <TableCell className="text-xs">{r.modelId}</TableCell>
+                        <TableCell className="text-right">
+                          {p ? `$${p.inputPer1M.toFixed(2)}` : "—"}
+                        </TableCell>
+                        <TableCell className="text-right">
+                          {p ? `$${p.outputPer1M.toFixed(2)}` : "—"}
+                        </TableCell>
+                      </TableRow>
+                    );
+                  })}
+                </TableBody>
+              </Table>
+              <div className="px-4 py-3 border-t text-xs text-muted-foreground">
+                Resolution order:{" "}
+                <span className="font-mono">
+                  {routing.data!.resolution.join(" → ")}
+                </span>
+                {" · "}
+                Providers:{" "}
+                <span className="font-mono">
+                  {routing.data!.providers.join(", ")}
+                </span>
+              </div>
+            </>
+          )}
+        </CardContent>
+      </Card>
 
       {q.isLoading ? (
         <Skeleton className="h-72" />
