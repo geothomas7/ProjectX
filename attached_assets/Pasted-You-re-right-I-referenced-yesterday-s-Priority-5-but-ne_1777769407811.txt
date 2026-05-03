@@ -1,0 +1,550 @@
+You're right — I referenced "yesterday's Priority 5" but never gave you the full text. Here's the complete consolidated Replit prompt with everything in one place. Paste this in tomorrow morning. No earlier doc needed.
+
+```
+## Goal
+
+Get CourseAI ready for: (1) operator handoff to a non-technical team 
+member, (2) eventual migration off Replit, (3) a smarter unified 
+agent experience with structured intake, (4) launching to real 
+users on June 30, 2026.
+
+Time is the constraint. Cost is not. Build everything below in 
+priority order. Use Plan Mode first. Show me the plan before 
+building. Stop and ping me after each priority is complete so I can 
+verify before you continue.
+
+If anything is genuinely ambiguous, ask. Don't guess.
+
+---
+
+## Priority 1: Test access and demo data
+
+Create a seed script `artifacts/scripts/src/seed-demo-data.ts` that 
+idempotently creates four test users and three sample courses.
+
+Test users:
+- test@example.com / password123 / Free plan / 0 courses
+- demo@courseai.com / password123 / Pro plan / 3 sample courses
+- admin@courseai.com / password123 / Pro plan + is_admin=true
+- operator@courseai.com / password123 / Pro plan + is_operator=true
+
+Sample courses for demo@ user (hardcoded block JSON, no Claude API 
+calls at seed time):
+1. "OSHA Hazard Communication for Warehouse Staff (California)" — 
+   published, 4 modules, ~25 min
+2. "GDPR Refresher for Office Staff" — ready, 3 modules, ~15 min
+3. "Fire Safety Onboarding" — draft (deliberately incomplete), 
+   2 modules, ~12 min
+
+Seed script must:
+- Be idempotent
+- Accept --wipe flag to clear existing data first
+- Register all four users in Clerk programmatically if possible, or 
+  output Clerk-creation instructions if not
+
+Document credentials in WORKSPACE.md under a new "Test Credentials" 
+section.
+
+---
+
+## Priority 2: Admin / operator panel
+
+Add columns to users table:
+- is_admin (boolean, default false)
+- is_operator (boolean, default false)
+- suspended (boolean, default false)
+- suspended_reason (text, nullable)
+
+Mark first user (workspace owner) as is_admin=true on first run.
+
+Create `/admin` route protected by requireAdminOrOperator middleware. 
+Layout: left sidebar with sections.
+
+### /admin (Dashboard) — Owner + Operator
+Stat cards: total users, active 7d, courses created, AI cost 7d, 
+error rate 24h. Recent activity feed (last 20 events).
+
+### /admin/users — Owner + Operator
+Table: email, name, plan, joined, last active, courses count, AI 
+usage 7d, status. Per-row actions:
+- Edit modal (rename, plan toggle, reset AI quota, toggle is_operator)
+- Suspend / Unsuspend
+- Delete user + all data (two-step confirmation, soft delete first 
+  with 30-day recovery window)
+- Email user (mailto: opens with placeholder body)
+
+Search by email. Filter by plan. Sort by signup date.
+
+### /admin/waitlist — Owner + Operator
+Create waitlist_entries table:
+id, full_name, email, role, organization_name, organization_size, 
+industry, country, training_need, source (default 'web'), 
+created_at, status (new/contacted/admitted/declined), notes
+
+Table view of all entries. Per-row actions:
+- Mark contacted
+- Admit (creates user account, sends invite email — see Priority 6)
+- Decline (with reason)
+- Add note
+
+Manual "Add waitlist entry" button for entries collected outside 
+the form.
+
+### /admin/ai-usage — Owner + Operator
+Reuse /api/admin/ai-usage/summary endpoint:
+- Total cost 7d / 30d
+- Cost per day chart (Recharts)
+- Top 10 users by spend
+- Cost by task type
+- Recent calls table: status, model, tokens, cost, latency
+
+### /admin/errors — Owner + Operator
+Table of last 100 failed AI calls (ai_usage_events where status != 
+'success'). Click row to see full error context.
+
+### /admin/settings — Owner only (hide for Operator)
+Sections, each with masked input + "Test connection" button:
+- Anthropic API key (masked, replace-only, never display existing)
+- OpenAI API key (for image generation)
+- Stripe secret key + webhook secret
+- Resend API key (for email — see Priority 6)
+- Platform branding: logo, favicon, primary color, accent color 
+  (defaults from Brand Direction C below)
+
+Store in platform_settings table (key/value JSONB, encrypted at 
+rest if practical). Read at request time, not boot. Audit-log 
+every change to platform_settings_audit table (timestamp, user, 
+key changed, no secret values logged).
+
+CRITICAL: Settings UI requires re-authentication (confirm-password 
+prompt) before any save. Existing values shown as ••••••••• never 
+the actual key. Replace-only.
+
+---
+
+## Priority 3: Apply Brand Direction C across the platform
+
+Match the landing page exactly. Update default colors:
+
+- Primary (slate blue): #2B4B6F
+- Background (stone): #F6F5F3
+- Accent decorative (warm amber): #C47A2E
+- Accent text-safe (dark amber): #7A4800
+- Body text: #1A1917
+- Muted text: #5C5853
+- Borders: #E0DDD7
+- Card surface: #FFFFFF
+
+Typography: DM Sans for headings (600/700), Inter for body 
+(400/500). Load from Google Fonts.
+
+Update:
+- users table defaults for primary_color and accent_color
+- Tailwind config with these as CSS custom properties
+- All app pages: login, signup, dashboard, editor, learner preview, 
+  billing, admin
+- Migration to overwrite existing users' colors with new defaults
+
+Per-user branding (settings/branding) still works — users override 
+the platform default. This change just sets a better starting point.
+
+---
+
+## Priority 4: Multi-model provider abstraction
+
+Wrap aiGateway so swapping providers is one config change. The 
+product depends on Anthropic today. Tomorrow it should be possible 
+to add OpenAI, Google Gemini, OpenRouter, or Mistral by adding one 
+class file and one routing rule.
+
+Create lib/integrations/llm.ts:
+
+```typescript
+interface LLMProvider {
+  chat(params: ChatParams): Promise<ChatResponse>;
+  chatStream(params: ChatParams): AsyncIterable<ChatChunk>;
+  embed(text: string): Promise<number[]>;
+}
+
+class AnthropicProvider implements LLMProvider { /* current */ }
+class OpenAIProvider implements LLMProvider { /* stub OK */ }
+class OpenRouterProvider implements LLMProvider { /* stub OK */ }
+class GoogleProvider implements LLMProvider { /* stub OK */ }
+```
+
+Extend aiRouter to route by (taskType, provider, model):
+
+```typescript
+const ROUTING_RULES = [
+  { taskType: 'course.plan', provider: 'anthropic', model: 'claude-sonnet-4-5' },
+  { taskType: 'course.module', provider: 'anthropic', model: 'claude-sonnet-4-5' },
+  { taskType: 'course.refine', provider: 'anthropic', model: 'claude-sonnet-4-5' },
+  { taskType: 'course.review', provider: 'anthropic', model: 'claude-sonnet-4-5' },
+  { taskType: 'block.rewrite', provider: 'anthropic', model: 'claude-haiku-4-5' },
+  { taskType: 'agent.classify', provider: 'anthropic', model: 'claude-haiku-4-5' },
+  { taskType: 'agent.intake', provider: 'anthropic', model: 'claude-haiku-4-5' },
+  { taskType: 'image.generate', provider: 'openai', model: 'gpt-image-1' },
+  { taskType: 'embed', provider: 'local', model: 'hash-256' },
+];
+```
+
+Today, only AnthropicProvider and OpenAIProvider need to be fully 
+functional. The others can be empty class stubs that throw "not 
+implemented" — they exist so the interface is in place when we 
+need them.
+
+Settings UI in /admin/settings should display the routing table 
+read-only for now (operator can see what model handles what task). 
+Editing the routing table is a Phase 2 feature.
+
+Pricing table (lib/aiPricing.ts) needs corresponding entries for 
+each (provider, model) pair. Use placeholder pricing for stub 
+providers.
+
+---
+
+## Priority 5: Agent orchestrator + structured intake
+
+This is two related pieces. Build them together. They form the 
+single biggest UX upgrade in the product.
+
+### 5a: Agent orchestrator (the core agent loop)
+
+Right now users feel like they use five different AI features 
+(plan, refine, generate, rewrite, review). Build a single 
+orchestrator that feels like one agent.
+
+Create lib/agent/orchestrator.ts:
+
+```typescript
+type AgentTurnInput = {
+  userId: string;
+  courseId: string;
+  message: string;
+  currentContext: {
+    page?: 'create' | 'plan' | 'editor' | 'review' | 'publish';
+    selectedBlockId?: string;
+    selectedModuleId?: string;
+  };
+};
+
+type AgentTurnOutput =
+  | { type: 'clarifying_question'; question: string; options?: string[] }
+  | { type: 'task_routed'; taskType: string; result: unknown }
+  | { type: 'message'; text: string };
+```
+
+The orchestrator:
+1. Receives every user message in the editor's right-panel chat
+2. Classifies intent using a Haiku call (taskType: agent.classify): 
+   given the message + context, what does the user want?
+3. Routes to the appropriate sub-agent (existing aiGateway tasks)
+4. Streams the result back into the chat panel
+
+Possible intents:
+- modify_plan → route to course.refine
+- generate_content → route to course.module
+- edit_specific_block → route to block.rewrite
+- ask_question → respond directly in chat (no task routing)
+- run_review → route to course.review
+- request_export → no task, guide user to publish page
+- ambiguous → orchestrator asks clarifying question
+
+Build the orchestrator using the Anthropic SDK's tool-use feature 
+directly. NO LangChain. NO LangGraph. Just the SDK + your existing 
+aiGateway abstraction.
+
+Create new endpoint POST /api/courses/:id/agent that accepts a 
+user message and returns a streaming response.
+
+Frontend: replace the editor's right-panel placeholder with a real 
+chat UI using Vercel AI SDK's useChat hook.
+
+5 starter tools wired through the orchestrator (extend later as 
+users need more):
+1. refine_plan (modifies course outline based on chat)
+2. rewrite_block (rewrites a single block by id)
+3. add_quiz_block (adds a quiz block to a specific module)
+4. run_quality_review (full course review)
+5. ask_clarifying_question (when intent is ambiguous)
+
+Persist every turn in course_messages table with: role, content, 
+intent (classified), result_metadata (which tools were called).
+
+If time runs short on Priority 5: ship the orchestrator with just 
+refine_plan and rewrite_block routing through it. Other intents 
+can come later.
+
+### 5b: Structured intake questionnaire (the kickoff interviewer)
+
+The biggest UX gap: when a non-technical user types a vague prompt 
+like "I want a JHSC course" at /create, AI either guesses wrong or 
+generates generic content. Replicate Claude Design's pattern of 
+asking 6-12 structured clarifying questions as a form before 
+generating anything.
+
+Flow:
+1. User submits prompt at /create (existing single textarea)
+2. Orchestrator sends prompt + the kickoff interviewer system 
+   prompt (see prompt template below) to Claude Haiku — task type 
+   agent.intake
+3. Haiku returns JSON questionnaire with 6-12 questions
+4. Frontend renders questionnaire as a clean form on the next 
+   screen (NOT a chat conversation — a structured form)
+5. User fills form or clicks "Decide for me" on subjective fields
+6. Combined input (original prompt + form answers) goes to Sonnet 
+   for course.plan generation
+7. Plan presented on existing /plan page
+
+Form must support these field types:
+- chip_select (single selection)
+- multi_select (multiple chips with checkmark when selected)
+- free_text (textarea)
+- file_upload (PDF, DOCX, image, max 10MB)
+- link_input (URL validation)
+
+Every chip_select with subjective answers (tone, depth, interactive 
+elements) must include "Decide for me" option. When user picks 
+this, the AI fills the field intelligently when generating the plan.
+
+Form persists in course_messages so user can see intake when 
+returning to course.
+
+Visual reference: parchment/cream background, chip pills for short 
+options, textareas for nuance, "Decide for me" button in dashed-
+border treatment. Use Brand Direction C palette (slate blue 
+headings, stone background, warm amber accents).
+
+### Kickoff interviewer system prompt
+
+Save to docs/agent-prompts.md as a versioned reference. Hardcode 
+in lib/agent/prompts.ts for v1 (move to platform_settings later 
+when we want to A/B test variations).
+
+```
+You are a kickoff interviewer for a course authoring agent. The 
+user wants to create a workplace training course but hasn't given 
+enough information for the planner to work with confidently.
+
+Your job: generate 6-12 clarifying questions as a structured JSON 
+form. Be specific. Include "Decide for me" as an option on 
+subjective fields.
+
+Rules:
+1. ALWAYS clarify ambiguous acronyms or terms in the user's prompt 
+   first. If the prompt mentions an acronym that could mean 
+   multiple things (JHSC, OSHA, GDPR, WHMIS, PIPEDA, etc.), make 
+   that the FIRST question.
+2. ALWAYS ask jurisdiction if the topic is regulated (compliance, 
+   safety, privacy law). Show region chips: Ontario / British 
+   Columbia / Alberta / Federal Canada / California / Texas / New 
+   York / US Federal / EU / Other.
+3. ALWAYS ask audience if not specified. Free text + suggested 
+   roles as chips.
+4. ALWAYS ask about source material if not provided. Free text + 
+   file upload.
+5. ALWAYS include a depth/length question with chip options 
+   (Quick 10min / Standard 25min / Comprehensive 45min / Decide 
+   for me).
+6. ALWAYS include a tone question with chip options (Professional 
+   & corporate / Modern & friendly / Bold & engaging / Minimal & 
+   focused / Decide for me).
+7. Optionally ask about brand colors, interactive elements, and 
+   modules — these can default to "Decide for me".
+8. NEVER ask more than 12 questions. Be ruthless about what's 
+   actually needed.
+9. Return ONLY valid JSON in this format:
+
+{
+  "intent_summary": "1-sentence rephrase of what the user wants",
+  "questions": [
+    {
+      "id": "jhsc_meaning",
+      "label": "What does JHSC stand for?",
+      "help_text": "I want to make sure I'm building the right thing",
+      "type": "chip_select",
+      "required": true,
+      "options": [
+        {"value": "joint_health_safety", "label": "Joint Health and Safety Committee (workplace safety)"},
+        {"value": "junior_high_school", "label": "Junior High School Certificate"}
+      ],
+      "allow_other": true
+    }
+  ]
+}
+```
+
+---
+
+## Priority 6: Email sending (transactional)
+
+Add Resend integration. Resend has the best developer experience 
+and 3,000 emails/month free.
+
+Create lib/email/resend.ts wrapping the Resend SDK. Add 
+RESEND_API_KEY to environment variables AND to /admin/settings UI.
+
+Build email templates (React Email or simple HTML, your choice — 
+optimize for ship speed):
+1. Welcome (sent on first signup)
+2. Waitlist confirmation (auto-reply when form submitted)
+3. Waitlist admitted (sent when admin admits via /admin/waitlist)
+4. Course generation complete (sent when long generation finishes)
+5. Payment confirmation (when Pro upgrade succeeds)
+6. Password reset (Clerk handles — verify it works)
+
+Use a simple sendEmail({ to, template, data }) function. Add a 
+"Test email" button in /admin/settings that sends a sample email 
+to the owner.
+
+For dev: log emails to console instead of sending real ones when 
+NODE_ENV !== 'production'.
+
+---
+
+## Priority 7: First-run onboarding
+
+After a new user signs up and lands on /dashboard for the first 
+time, show a 3-step welcome flow:
+
+Step 1: Welcome screen
+"Welcome to CourseAI. Let's build your first compliance course in 
+under 5 minutes."
+[Get started] button → goes to /create
+
+Step 2: Suggested first course
+On /create page, if user is brand new, pre-fill the textarea with 
+a realistic example. Optionally ask one question during signup: 
+"What kind of training do you build?" — store on 
+users.training_focus and use it to pre-fill.
+
+Step 3: Show the publish flow
+After their first course is generated, highlight the Publish 
+button with a tooltip: "Ready to test it in your LMS? Click here 
+to export SCORM."
+
+After first publish: show success toast: "Your first course is 
+live! Send the SCORM zip to your LMS team to test."
+
+Track onboarding completion on users.onboarding_completed_at.
+
+---
+
+## Priority 8: Migration prep — make the codebase portable
+
+The product needs to leave Replit before public launch. Do prep 
+work now while it's cheap.
+
+Step 1: GitHub sync
+- Connect GitHub via Replit Tools → push current state
+- Document the repo URL in WORKSPACE.md
+- Create main, staging, and dev branches
+
+Step 2: Abstract the Replit-specific dependencies
+Create swappable interfaces for the three things that lock us to 
+Replit:
+
+```typescript
+// lib/integrations/billing.ts
+interface BillingProvider {
+  createCheckoutSession(...): Promise<string>;
+  createPortalSession(...): Promise<string>;
+  syncCustomer(...): Promise<void>;
+}
+class ReplitStripeProvider implements BillingProvider { /* current */ }
+class StandardStripeProvider implements BillingProvider { /* stub */ }
+
+// lib/integrations/storage.ts  
+interface StorageProvider {
+  getUploadUrl(...): Promise<string>;
+  finalize(...): Promise<{ url: string }>;
+  getObject(id: string): Promise<Buffer>;
+}
+class ReplitObjectStorageProvider implements StorageProvider { /* current */ }
+class CloudflareR2Provider implements StorageProvider { /* stub */ }
+
+// lib/integrations/auth.ts
+interface AuthProvider {
+  getCurrentUser(req): Promise<User | null>;
+  syncUserOnLogin(req): Promise<void>;
+}
+class ClerkAuthProvider implements AuthProvider { /* works for both */ }
+```
+
+Selected at boot via env var: BILLING_PROVIDER=replit|standard, 
+STORAGE_PROVIDER=replit|r2|supabase
+
+Today, billing and storage default to Replit-flavored. Standard 
+implementations can be empty stubs — fill during migration.
+
+Step 3: Document every env var
+Update .env.example with every variable, what it does, where to 
+get the value. Include comments for migration: "// Replit-only — 
+swap to STANDARD_STRIPE_KEY when migrating."
+
+Step 4: Document migration steps
+Create MIGRATION.md with:
+- Step-by-step plan to migrate from Replit to GitHub + Vercel + 
+  Railway + Neon + own Clerk + own Stripe
+- Estimated time per step
+- What to test after each step
+
+This won't be migration day. This is migration insurance.
+
+---
+
+## Priority 9: Quality of life (only if time allows)
+
+- Cancel-generation button on Generate page (POST 
+  /api/courses/:id/cancel-generation)
+- Per-page progress on Generate page (currently per-module)
+- "Changes saved · Undo" toast (5 sec) after every checkpoint with 
+  one-click restore
+- Compliance audit trail UI: surface course_versions table to 
+  course owners as read-only "Version history & audit log" panel 
+  in editor
+
+---
+
+## What NOT to do
+
+- Don't migrate today. We migrate later in a dedicated session.
+- Don't generate demo course content via Claude API at seed time. 
+  Hardcode block JSON.
+- Don't break the existing stripe-replit-sync flow. Just abstract 
+  it behind the BillingProvider interface so we can swap later.
+- Don't add LangChain or LangGraph. Anthropic SDK + Vercel AI SDK 
+  only.
+- Don't write E2E tests for new admin/orchestrator code. Manual 
+  verification is fine.
+- Don't add named checkpoints (#26), diff view (#27), or Cmd+Z 
+  (#28). Defer.
+
+---
+
+## Deliverable
+
+Plan first. Show me:
+1. Complete task breakdown with effort estimates per priority
+2. Files you'll create or modify (grouped by priority)
+3. Database migrations needed
+4. Decisions you need from me before starting
+5. Any priority you think should be re-ordered or dropped
+
+Then build in priority order. Stop and ping me after EACH priority 
+is complete so I can verify before you continue.
+```
+
+That's the complete prompt. ~10 priorities, ~15-20 hours of agent work depending on how Replit estimates. Past Priority 7 you're into "if time allows" territory.
+
+A few things worth knowing as you paste it:
+
+**The order matters.** Priorities 1-3 are quick wins that unblock real testing. Priority 4 (multi-model abstraction) is the architectural foundation everything else builds on. Priority 5 is the big UX win. 6-9 are polish.
+
+**Replit Agent will probably push back on Priority 5b's complexity.** It's the largest single piece. If it suggests breaking 5a and 5b into separate tasks, that's fine — say yes.
+
+**Priority 8 (migration prep) is the most boring but most important for your future self.** Don't skip it. Every week you stay on Replit without GitHub sync is risk.
+
+**One thing I'd accept dropping:** Priority 9 entirely. You have it labeled "if time allows" already, but make sure Replit understands it's truly optional. The agent will sometimes try to do everything and burn through context.
+
+When you have the plan back from Replit Agent, paste it here and I'll review before you greenlight the build. That's the point where things either go right or off-track, and a 5-minute review can save 5 hours of fixing.

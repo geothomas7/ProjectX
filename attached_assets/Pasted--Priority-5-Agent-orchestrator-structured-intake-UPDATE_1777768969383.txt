@@ -1,0 +1,59 @@
+## Priority 5 — Agent orchestrator + structured intake (UPDATED)
+
+This is two related pieces. Build them together.
+
+### 5a: Agent orchestrator (the core agent loop)
+
+[Keep the existing Priority 5 spec from yesterday — orchestrator.ts, 
+POST /api/courses/:id/agent endpoint, Anthropic SDK tool-use, Vercel 
+AI SDK useChat in editor right panel, 5 starter tools, persist all 
+turns in course_messages]
+
+### 5b: Structured intake questionnaire (the Claude Design pattern)
+
+The biggest UX gap: when a non-technical user types a vague prompt 
+like "I want a JHSC course" at /create, AI either guesses wrong or 
+generates generic content. Replicate Claude Design's pattern of 
+asking 6-12 structured clarifying questions as a form before 
+generating anything.
+
+Flow:
+1. User submits prompt at /create (existing single textarea)
+2. Orchestrator sends prompt + the kickoff interviewer system prompt 
+   (see docs/agent-prompts.md — create this file with the full 
+   prompt template) to Claude Haiku
+3. Haiku returns JSON questionnaire with 6-12 questions
+4. Frontend renders questionnaire as a clean form on next screen 
+   (NOT a chat conversation — a structured form)
+5. User fills form or clicks "Decide for me" on subjective fields
+6. Combined input (original prompt + form answers) goes to Sonnet 
+   for course.plan generation
+7. Plan presented on existing /plan page
+
+Form must support these field types:
+- chip_select (single selection)
+- multi_select (multiple chips with checkmark)
+- free_text (textarea)
+- file_upload (PDF, DOCX, image, max 10MB)
+- link_input (URL validation)
+
+Every chip_select with subjective answers must include "Decide for 
+me" option. When user picks this, the AI fills the field 
+intelligently when generating the plan.
+
+Form persists in course_messages table so user can see intake when 
+returning to course.
+
+Mandatory question rules in system prompt:
+1. ALWAYS clarify ambiguous acronyms FIRST (JHSC, OSHA, GDPR, WHMIS)
+2. ALWAYS ask jurisdiction if regulated topic
+3. ALWAYS ask audience
+4. ALWAYS offer source material (free text + file upload)
+5. ALWAYS include depth/length question
+6. ALWAYS include tone question
+7. NEVER more than 12 questions
+
+Visual reference: parchment/cream background, chip pills for short 
+options, textareas for nuance, "Decide for me" button in dashed-
+border treatment. Use Brand Direction C palette (slate blue 
+headings, stone background, warm amber accents).

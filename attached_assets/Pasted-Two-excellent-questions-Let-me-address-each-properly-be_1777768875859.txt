@@ -1,0 +1,323 @@
+Two excellent questions. Let me address each properly because they actually matter for your architecture decisions.
+
+## Part 1: Multi-Model Strategy — Beyond Anthropic
+
+You're right to not want vendor lock-in. Here's the honest landscape:
+
+### The reality of LLM provider diversity in 2026
+
+You're already not 100% Anthropic — your image generation uses OpenAI's `gpt-image-1`. So the platform is multi-vendor by design. The question is how to make swapping easier.
+
+### The five real model providers worth considering
+
+| Provider | Models | Strengths | Best for in CourseAI |
+|---|---|---|---|
+| **Anthropic** | Claude Sonnet 4.5, Haiku 4.5, Opus 4.7 | Best reasoning, best for structured/long-form content, best instruction-following | Course planning, content generation, refinement |
+| **OpenAI** | GPT-4.1, GPT-4o-mini, gpt-image-1 | Best for tool-heavy agents, image generation, cheapest at scale | Image generation (you already use this), backup for content if Claude is down |
+| **Google** | Gemini 2.5 Pro, Flash | Massive context window (2M tokens), competitive pricing | Long-document processing — when user uploads a 200-page policy PDF, Gemini handles it without chunking |
+| **Mistral** (Le Plateforme) | Mistral Large, Codestral | EU-hosted (data residency for EU customers), open-weights option | EU compliance buyers who require EU data processing |
+| **Open-source via Together/Groq/Fireworks** | Llama 3.3 70B, Qwen, DeepSeek | 5-10x cheaper, fast inference, no rate limits | High-volume cheap tasks: embeddings, simple rewrites, classification |
+
+### Hugging Face — what it actually is
+
+Hugging Face is **not a model provider** in the same sense. It's:
+1. A model hub (catalog of 1M+ open-source models — Llama, Mistral, Qwen, etc.)
+2. An inference platform you can pay for to run those models
+3. A library (`transformers`) for self-hosting
+
+For your use case, Hugging Face only makes sense if:
+- You want to **self-host an open-source model** (cheaper at scale, but you manage the GPU infrastructure — not worth it pre-launch)
+- You want to **fine-tune a model** on L&D-specific data (premature for now)
+- You want to **run small models locally** for embeddings or classification (you already do this with `local-hash-256`)
+
+For now, treat Hugging Face as a "later" option. Not relevant tomorrow.
+
+### Multi-model orchestration tools — the honest landscape
+
+| Tool | What it is | Worth using? |
+|---|---|---|
+| **OpenRouter** | API gateway that routes to 100+ models (Anthropic, OpenAI, Google, Mistral, Llama, etc.) via single endpoint | **Strong recommendation.** One API key, all models, automatic failover. Adds ~5% markup but worth it for portability. |
+| **LiteLLM** | Open-source proxy that translates between provider APIs | Strong if self-hosting; otherwise OpenRouter is simpler |
+| **Vercel AI SDK** | TypeScript SDK with adapters for all major providers | What I recommended yesterday for streaming/UI. Provider-agnostic by design. |
+| **LangChain** | Heavy Python framework with multi-provider support | Skip — too heavy for your needs |
+| **LangGraph** | LangChain's agent-state framework | Skip for now — overkill |
+| **AWS Bedrock** | AWS-hosted access to Claude, Llama, Mistral, etc. | Useful later for enterprise compliance/SOC 2 buyers, not for MVP |
+| **Azure OpenAI** | Microsoft-hosted GPT models | Useful for enterprise customers who require Microsoft procurement; not for MVP |
+
+### My recommendation for CourseAI's multi-model architecture
+
+**Phase 1 (now):** Wrap your `aiGateway` so swapping providers is one config change.
+
+```typescript
+// lib/integrations/llm.ts
+interface LLMProvider {
+  chat(params: ChatParams): Promise<ChatResponse>;
+  chatStream(params: ChatParams): AsyncIterable<ChatChunk>;
+  embed(text: string): Promise<number[]>;
+}
+
+class AnthropicProvider implements LLMProvider { ... }
+class OpenAIProvider implements LLMProvider { ... }
+class OpenRouterProvider implements LLMProvider { ... }
+class GoogleProvider implements LLMProvider { ... }
+```
+
+The `aiRouter` then routes by `(taskType, provider)` instead of just `taskType`:
+
+```typescript
+const ROUTING_RULES = [
+  { taskType: 'course.plan',     provider: 'anthropic',  model: 'claude-sonnet-4-5' },
+  { taskType: 'course.module',   provider: 'anthropic',  model: 'claude-sonnet-4-5' },
+  { taskType: 'block.rewrite',   provider: 'anthropic',  model: 'claude-haiku-4-5' },
+  { taskType: 'long_doc_parse',  provider: 'google',     model: 'gemini-2.5-pro' }, // 2M context
+  { taskType: 'image.generate',  provider: 'openai',     model: 'gpt-image-1' },
+  { taskType: 'embed',           provider: 'local',      model: 'hash-256' },
+  { taskType: 'classify',        provider: 'openrouter', model: 'meta/llama-3.3-70b' }, // cheap
+];
+```
+
+This means:
+- Adding a new provider = adding one new class file
+- Switching a task to a different model = changing one row in the routing table
+- Settings UI lets the operator change models without code changes
+- Failover: if Anthropic is down, the router can fall back to OpenAI for the same task
+
+**Phase 2 (post-launch):** Add OpenRouter as a single backup provider. Now if Anthropic goes down or rate-limits you, every task automatically retries via OpenRouter to a comparable model. **Single line of resilience.**
+
+**Phase 3 (scale):** Consider Bedrock or Azure for enterprise compliance buyers who need their data processed in specific regions.
+
+You're not locked in to Anthropic. You're using Anthropic *now* because Claude is the best at instructional content. The architecture should let you swap that at any time.
+
+---
+
+## Part 2: Claude Design's Question Pattern — How to Replicate It
+
+This is the more important question. The screenshots show exactly what good agent UX looks like for non-technical users. Let me break down what Claude Design actually did and how to copy it for CourseAI.
+
+### What Claude Design did in those screenshots
+
+Looking at the images, Claude Design did three things that are worth stealing:
+
+**1. It searched the project context first.** Before asking questions, it ran `Listing files ×2` to see if there was an existing design system or related material. Only then did it ask questions. This is **context-aware questioning** — it doesn't waste your time asking things it could figure out.
+
+**2. It batched multiple structured questions into one screen.** Instead of a back-and-forth chat ("What's JHSC? OK, what's the topic? OK, who's the audience?"), it gave you a single form with 8-10 questions, each with smart defaults and quick-select chips.
+
+**3. The questions were progressive in disclosure.** Some had multiple-choice chips ("Hi-fi mockup of 1-2 key screens", "Full prototype: home + lesson + quiz + completion"). Some had free-text inputs. Some had "Decide for me" as an option — letting you punt the decision back to the AI when you don't have an opinion.
+
+### What this means for CourseAI
+
+Your current Plan refinement chat is a single-question conversational thread. That's fine for refinement. But for **the initial course creation step**, the Claude Design pattern is dramatically better for non-technical users.
+
+Here's what your `/create` flow should look like, redesigned:
+
+**Step 1: User types a one-line prompt** (current behavior)
+> "I want to create a JHSC course"
+
+**Step 2: AI returns a structured intake form** (new behavior — like Claude Design)
+
+The AI doesn't immediately generate a course plan. Instead, it returns 8-12 clarifying questions as a structured form. The questions are intelligently chosen based on what's ambiguous in the prompt.
+
+For "I want to create a JHSC course", the form would include:
+
+| Question | Type | Options |
+|---|---|---|
+| What does JHSC stand for? | Chip-select | Joint Health and Safety Committee (workplace safety) / Junior High School Certificate / Other (free text) |
+| Which jurisdiction? | Chip-select | Ontario / British Columbia / Alberta / Federal Canada / US OSHA / Other |
+| What's the specific course about? | Free text | "e.g., JHSC Part 2 - Workplace Hazards, Refresher Training" |
+| Do you have an existing course to reference? | Free text + file upload | "Paste link, describe it, or attach files" |
+| Who is the audience? | Free text | "e.g., committee members, supervisors, new appointees" |
+| What modules should the course cover? | Free text or "Propose for me" | List or let AI propose |
+| What tone? | Chip-select | Professional & corporate / Modern & friendly / Bold & engaging / Minimal & focused / Decide for me |
+| Which interactive elements? | Multi-select chips | Lesson navigation / Quizzes / Video placeholders / Downloadable resources / Certificate / Discussion notes / Decide for me |
+| Brand colors to follow? | Free text | "Logo, brand colors, or attach asset. Otherwise we'll propose a palette." |
+| Course depth? | Chip-select | Quick (10 min) / Standard (25 min) / Comprehensive (45 min) / Decide for me |
+
+**Step 3: User fills the form (or hits "Decide for me" on most fields).**
+
+**Step 4: AI generates the structured plan** (current Plan page behavior).
+
+### Why this is better than just asking conversationally
+
+1. **No back-and-forth latency.** User answers all questions at once instead of waiting for AI response between each.
+2. **Progressive disclosure.** Quick-select chips work for known options; free text for nuance. User picks their level of investment.
+3. **"Decide for me" everywhere.** Lowers cognitive load. The user only answers what they care about.
+4. **Context-aware defaults.** AI pre-fills based on the prompt. If user says "for warehouse staff", the audience field is pre-populated.
+5. **The form IS the interview.** This is exactly what an instructional designer would do in a kickoff call. You're automating the kickoff.
+
+### Why this matters specifically for HR and L&D users
+
+Your target audience is non-instructional-designers who don't know what to ask the AI to make a good course. Without this kind of structured intake, they'll write vague prompts ("I want a JHSC course") and get vague output ("Module 1: Introduction to JHSC..." that could mean anything).
+
+The structured questionnaire **teaches them what good course planning looks like** while gathering the information AI needs. It's onboarding embedded in the workflow.
+
+### Implementation — what changes in CourseAI
+
+This becomes a new step in the agent orchestrator. Here's the flow:
+
+```
+USER MESSAGE: "I want to create a JHSC course"
+   │
+   ▼
+ORCHESTRATOR sends to Haiku (cheap, fast):
+   "User wants to create a course about: '{message}'.
+    Generate an intake questionnaire as JSON. Each question has:
+    - id, label, type (chip_select|multi_select|free_text|file_upload),
+      options (if applicable), required (bool), placeholder, help_text
+    Identify ambiguous terms (like 'JHSC' — could be Joint Health 
+    and Safety Committee or Junior High School Certificate) and ask 
+    explicitly. Always include a 'Decide for me' option on subjective 
+    fields (tone, depth, interactive elements). Don't ask about 
+    things that are already specified in the prompt."
+   │
+   ▼
+HAIKU returns structured questionnaire (8-12 questions)
+   │
+   ▼
+FRONTEND renders the questionnaire as a clean form
+   (chip-select for short options, textarea for long answers, 
+   "Decide for me" button next to subjective fields)
+   │
+   ▼
+USER fills form (or punts with "Decide for me")
+   │
+   ▼
+ORCHESTRATOR sends combined input (original prompt + form answers) 
+   to Sonnet with the existing course.plan prompt
+   │
+   ▼
+NORMAL plan generation flow continues
+```
+
+### The system prompt for the questionnaire generator
+
+This is what makes it work. The prompt for Haiku to generate the intake form needs to be smart:
+
+```
+You are a kickoff interviewer for a course authoring agent. The user 
+wants to create a workplace training course but hasn't given enough 
+information for the planner to work with confidently.
+
+Your job: generate 6-12 clarifying questions as a structured JSON 
+form. Be specific. Include "Decide for me" as an option on subjective 
+fields.
+
+Rules:
+1. ALWAYS clarify ambiguous acronyms or terms in the user's prompt 
+   first. If the prompt mentions an acronym that could mean multiple 
+   things (JHSC, OSHA, GDPR, WHMIS, etc.), make that the FIRST 
+   question.
+2. ALWAYS ask about jurisdiction if the topic is regulated 
+   (compliance, safety, privacy law). Show region chips.
+3. ALWAYS ask about audience if not specified. Free text + suggested 
+   roles as chips.
+4. ALWAYS ask about source material if not provided. Free text + 
+   file upload.
+5. ALWAYS include a "depth/length" question with chip options.
+6. ALWAYS include a "tone" question with chip options including 
+   "Decide for me".
+7. Optionally ask about brand colors, interactive elements, and 
+   modules — these can default to "Decide for me".
+8. NEVER ask more than 12 questions. Be ruthless about what's 
+   actually needed.
+9. Return ONLY valid JSON in this format:
+
+{
+  "intent_summary": "1-sentence rephrase of what the user wants",
+  "questions": [
+    {
+      "id": "jhsc_meaning",
+      "label": "What does JHSC stand for?",
+      "help_text": "I want to make sure I'm building the right thing",
+      "type": "chip_select",
+      "required": true,
+      "options": [
+        {"value": "joint_health_safety", "label": "Joint Health and Safety Committee (workplace safety)"},
+        {"value": "junior_high_school", "label": "Junior High School Certificate"},
+        {"value": "other", "label": "Other"}
+      ],
+      "allow_other": true
+    },
+    {
+      "id": "audience",
+      "label": "Who is the audience?",
+      "help_text": "e.g., workers, supervisors, managers, specific industry",
+      "type": "free_text",
+      "required": true,
+      "placeholder": "Your answer..."
+    },
+    ...
+  ]
+}
+```
+
+### Visual reference for your designer
+
+When Replit Agent builds this, the UI should mimic what the screenshots show:
+- Right panel of the chat (or modal overlay)
+- Question label in DM Sans 600
+- Help text in muted Inter 400
+- Chip-select rendered as rounded pills with hover state
+- Multi-select chips with checkmark when selected
+- Free text as bordered textarea with min height
+- "Decide for me" chip in a slightly different visual treatment (dashed border maybe)
+- Submit button at bottom: "Build my course"
+
+### Updating the Replit prompt
+
+Priority 5 (Agent orchestrator) needs an addition. Here's the patch:
+
+```
+## Priority 5 — Agent orchestrator (UPDATED)
+
+[Keep existing Priority 5 description, then ADD:]
+
+### 5b: Structured intake questionnaire (the Claude Design pattern)
+
+The single biggest UX gap in the current Create flow: when a user 
+types a vague prompt like "I want a JHSC course", the AI either 
+guesses wrong or generates generic content. Replicate the Claude 
+Design pattern of asking 6-12 structured clarifying questions as a 
+form before generating anything.
+
+When the user submits a prompt at /create:
+
+1. Orchestrator sends the prompt to Claude Haiku with the 
+   "kickoff interviewer" system prompt (see prompt template in 
+   docs/agent-prompts.md — create this file)
+2. Haiku returns a JSON questionnaire with 6-12 questions
+3. Frontend renders the questionnaire as a clean form on the next 
+   screen (NOT a chat conversation — a form)
+4. User fills the form or clicks "Decide for me" on subjective fields
+5. Combined input (original prompt + form answers) goes to Sonnet 
+   for plan generation
+6. Plan is presented on the existing /plan page
+
+The form must support these field types:
+- chip_select (single selection)
+- multi_select (multiple chips)
+- free_text (textarea)
+- file_upload (PDF, DOCX, image, max 10MB)
+- link_input (URL validation)
+
+Every chip_select with subjective answers (tone, depth, interactive 
+elements) must include a "Decide for me" option. When user picks 
+this, the AI fills the field intelligently when generating the plan.
+
+The form persists in course_messages so the user can see the intake 
+they answered when they return to the course later.
+
+Visual reference: Claude Design's clarifying-question pattern. 
+Right-panel form on a parchment/cream background with rounded chip 
+buttons.
+```
+
+---
+
+## Notion Update
+
+This is meaningful new architecture. Two updates worth making:
+
+1. **Page 5 (Technical Decisions & Competitive Intel)** — add a section on multi-model strategy and provider abstraction
+2. **Page 3 (Product Docs & Vision)** — add the structured intake questionnaire as a key UX principle
+
+Let me make those updates.
