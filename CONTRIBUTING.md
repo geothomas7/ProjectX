@@ -4,6 +4,28 @@ Quick reference for day-to-day work on the codebase. For setup, repo layout, and
 
 ---
 
+## Where the code lives
+
+There are **two places** the same codebase shows up:
+
+1. **The Replit dev workspace** — the project at `*.worf.replit.dev`. This is the canonical working copy. The Replit Agent edits files here, the workflows run here, and the Postgres database the team actually shares lives here.
+2. **The GitHub repo** — a synchronised mirror, pushed manually from Replit (Tools → Git → Commit & Push). It exists so we have a backup, an audit trail, and a place to clone from when running locally.
+
+A clone on your laptop is **read‑only‑ish**: it's perfectly fine for reading code, running the app to reproduce a bug, poking at logs, and running the test suite. It is **not** where day-to-day product work happens. If you write code locally and push it back to GitHub, that change does **not** automatically reach the Replit workspace — someone has to pull it in from there. To avoid drift, the rule is: feature work goes through the Replit workspace (Agent or human), and the local clone is for reading, debugging, and running.
+
+### When to use which environment
+
+| You want to… | Use |
+|---|---|
+| Reproduce a customer bug or take a quick look at the data | **Local clone**, following README "Run it locally". |
+| Read the code on a plane or without internet | **Local clone.** |
+| Run the test suite ad hoc | **Local clone.** |
+| Build a feature, fix a bug, change schema, change UI | **Replit workspace** (Agent task or hands-on). |
+| Make a one-off DB query against the team's data | **Replit workspace** — the local clone uses your own DB, not the shared one. |
+| Push a branch / open a PR | Not yet — there's no PR workflow. Talk to engineering before pushing back to GitHub from your laptop. |
+
+---
+
 ## Where work happens
 
 We do almost all development **inside the Replit project**, using the Replit Agent for most non-trivial changes. The GitHub repo is the source-of-truth backup, not the primary working surface.
@@ -62,7 +84,7 @@ Before pushing to GitHub (or merging an Agent task), run these from the repo roo
 - [ ] If you added or renamed an env var: it's documented in `.env.example`.
 - [ ] If you changed architecture, dependencies, or a major feature surface: `replit.md` is updated in the same commit.
 
-To run a single artifact during local dev, see the **Run it locally** section of the README — every artifact requires `PORT` and `BASE_PATH` on its command line.
+To run a single artifact during local dev, see the **Run it locally** section of the README — every artifact requires `PORT` on its command line, and the two Vite-based web apps (`course-builder` and `scorm-converter`) also require `BASE_PATH`. `api-server` and `agent-x` do **not** need `BASE_PATH`.
 
 ---
 

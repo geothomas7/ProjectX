@@ -4,6 +4,15 @@ AI-powered e-learning authoring tool. Authors describe a course in plain English
 
 > **Status — read this first.** This codebase is a **dev workspace**. It runs only inside our Replit project on `*.worf.replit.dev` URLs. There is no public `*.replit.app` deployment, no staging, no production. When the team is ready to launch, follow [`MIGRATION.md`](MIGRATION.md) to move it to a real host (Vercel + Railway + Neon are the documented targets).
 
+> **First push from Replit to GitHub** — do this **once**, the first time you connect the repo:
+>
+> 1. In the Replit workspace, open **Tools → Git**.
+> 2. Click **Connect to GitHub**, authorise the GitHub app, pick or create the destination repo.
+> 3. Click **Commit & Push**. Replit pushes the current `main` branch.
+> 4. On GitHub, set `main` as the default branch.
+>
+> After that, **Replit does not auto-push** — every subsequent push is a manual click on **Commit & Push** in the Git pane. Fetch / pull works the same way. If you ever need to wipe and re-push history, talk to engineering first; there's no undo for a force-push.
+
 ---
 
 ## Who this README is for
@@ -63,11 +72,28 @@ Use this section if you've cloned the repo from GitHub onto a laptop and want it
 - **Node.js 24+** (`node --version`)
 - **pnpm 9+** (`npm install -g pnpm`)
 - A **Postgres** database you can write to. The easiest is a free [Neon](https://neon.tech) project — copy its pooled connection string.
-- A **Clerk** account (free tier is fine) — you'll need the **Secret key** and **Publishable key** from Clerk Dashboard → API Keys.
+- A **Clerk** account (free tier is fine) — see "Set up a Clerk dev project" below for the step-by-step.
 - Optional, only needed for what you're testing:
   - **Stripe** test-mode key (only for billing flows)
   - **OpenRouter** API key (only for AI generation — see [`.env.example`](.env.example) for the exact `AI_INTEGRATIONS_OPENROUTER_*` vars)
   - **Resend** API key (only for sending real email — in `NODE_ENV=development` the server logs the email instead)
+
+### Set up a Clerk dev project
+
+You need your own Clerk dev project for local runs — don't re-use the team's Replit-workspace Clerk project (its allowed origins won't include `localhost`).
+
+1. Go to **[dashboard.clerk.com](https://dashboard.clerk.com)** and sign in (or create a free account).
+2. Click **+ Create application** in the top-right of the dashboard home.
+3. Name it something like `CourseAI – Local`. Under **Sign-in options**, tick **Email** and **Google** (those are the two CourseAI ships with). Click **Create application**.
+4. Clerk drops you on the **API Keys** page. Copy the two values you'll need:
+   - **Publishable key** (`pk_test_…`) → goes into `VITE_CLERK_PUBLISHABLE_KEY` in your `.env.local`.
+   - **Secret key** (`sk_test_…`) → goes into `CLERK_SECRET_KEY` in your `.env.local`. Treat this like a password.
+5. In the left sidebar, open **Domains**. Under **Development**, confirm `http://localhost:5173` is in the allowed list (it usually is by default). If you used a different port for `course-builder`, add it here, then **Save**.
+6. Open **User & Authentication → Email, Phone, Username** and confirm **Email address** is required and **Verify at sign-up** is on (or off, your choice — for local repros, off is faster).
+7. Open **User & Authentication → Social Connections**, click **Google**, and use the Clerk-hosted dev credentials toggle (the default for dev projects). No Google Cloud setup needed for local.
+8. Save your `.env.local`, restart `course-builder`, open `http://localhost:5173`, and sign in. The first sign-in with the email you put in `OWNER_EMAIL` is auto-promoted to admin.
+
+If Clerk shows an "origin not allowed" error in the browser console, you missed step 5.
 
 ### Steps
 
@@ -172,21 +198,6 @@ Most day-to-day work happens **inside** the Replit project, not on a laptop:
 - Database changes go through the Database tool (built-in Postgres), and `scripts/post-merge.sh` runs `drizzle-kit push` + the SQL migration runner after every task merge.
 
 **Important rule for the support person:** when you're running the app locally for a debugging session, **don't ask the Replit Agent to make code changes at the same time.** Agent edits land on the same `main` branch you'd be pulling from, which makes "what version am I actually running?" hard to answer. Pause Agent work, do your local session, then resume.
-
----
-
-## First push from Replit to GitHub
-
-Use this exactly once, when you connect the repo to GitHub for the first time.
-
-1. In the Replit workspace: **Tools → Git**.
-2. Click **Connect to GitHub**, authorise the GitHub app, pick (or create) the destination repository.
-3. Click **Commit & Push**. Replit pushes the current `main` branch.
-4. On GitHub, set `main` as the default branch.
-
-After that, **Replit does not auto-push** — every subsequent push is a manual click on **Commit & Push** in the Git pane. Fetch / pull works the same way.
-
-If you ever need to wipe and re-push from scratch, talk to engineering first — there's no "undo" for force-pushing a public history.
 
 ---
 
