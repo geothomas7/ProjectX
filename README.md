@@ -59,7 +59,9 @@ One-off TypeScript scripts run with `tsx`:
 - [`MIGRATION.md`](MIGRATION.md) — full step-by-step playbook for moving CourseAI off Replit. **Read this before changing infra.**
 - [`.env.example`](.env.example) — every environment variable read anywhere, with comments explaining where each value comes from on Replit and what to swap it to off-Replit.
 - [`replit.md`](replit.md) — agent-facing project memory (architecture, conventions, brand decisions). Kept up to date as the codebase changes.
-- [`TESTING.md`](TESTING.md), [`WORKSPACE.md`](WORKSPACE.md), [`PROJECT_OVERVIEW.md`](PROJECT_OVERVIEW.md) — deeper notes on testing, workspace conventions, and historical product spec.
+- [`TESTING.md`](TESTING.md) — testing strategy and how to run the suites.
+- [`WORKSPACE.md`](WORKSPACE.md) — Replit-workspace specifics: seeded demo accounts, Resend transactional email, Clerk password reset.
+- [`docs/archive/`](docs/archive/) — historical snapshots (e.g. the original `PROJECT_OVERVIEW.md`). Reference only; superseded by the docs above.
 
 ---
 

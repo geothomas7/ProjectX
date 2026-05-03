@@ -1,6 +1,6 @@
-# CourseAI — Project Overview
+# CourseAI — Project Overview (Archived)
 
-> **Purpose of this document**: a complete handoff document for any model or engineer picking up this project. It covers what was built, how it works, every architectural decision made, and the current state as of the end of Task #22.
+> **Superseded by [`README.md`](../../README.md), [`CONTRIBUTING.md`](../../CONTRIBUTING.md), and [`replit.md`](../../replit.md).** This document is a historical handoff snapshot from around Task #22 and is kept only for reference. It predates the `agent-x` AI gateway, the current artifact list, the migration playbook, and the current Stripe/Clerk/Resend wiring. **Do not treat anything below as current** — the live docs above are the source of truth.
 
 ---
 
