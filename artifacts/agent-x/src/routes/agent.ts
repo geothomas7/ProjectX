@@ -2,6 +2,7 @@ import { Router, type IRouter, type Request, type Response } from "express";
 import { z } from "zod";
 import { runAgentTurn, type OrchestratorEvent } from "../lib/agent/orchestrator";
 import { logger } from "../lib/logger";
+import { checkRate, refusalMessage } from "../lib/safety";
 
 /**
  * POST /v1/agent/turn — SSE.
@@ -34,6 +35,24 @@ router.post("/v1/agent/turn", async (req: Request, res: Response) => {
   const parsed = Body.safeParse(req.body);
   if (!parsed.success) {
     res.status(400).json({ error: "invalid_body", details: parsed.error.flatten() });
+    return;
+  }
+
+  // Per-user / per-IP rate limit at gateway entry. We respond with a
+  // plain JSON 429 here (BEFORE setting SSE headers) so the proxy can
+  // surface a structured `{ blocked, reason, userMessage }` envelope.
+  const rl = checkRate({
+    route: "agent",
+    userId: parsed.data.userId,
+    ip: (req.ip ?? req.socket?.remoteAddress) || null,
+  });
+  if (!rl.ok) {
+    res.status(429).json({
+      blocked: true,
+      reason: "rate_limited",
+      userMessage: refusalMessage("rate_limited"),
+      scope: rl.scope,
+    });
     return;
   }
 

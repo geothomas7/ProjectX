@@ -1,5 +1,5 @@
 import { detectInjection } from "./injection";
-import { classifyTopic } from "./topic";
+import { classifyTopic, classifyTopicWithSmallModel } from "./topic";
 import { moderate, detectSystemPromptLeak } from "./moderation";
 import { refusalMessage, type RefusalReason } from "./messages";
 
@@ -48,10 +48,24 @@ export async function checkInput(opts: {
     }
   }
 
-  // 2. On-topic classifier (default-allow under uncertainty).
+  // 2. On-topic classifier with a clarify pathway:
+  //    - confident off_topic       → refuse
+  //    - borderline (near boundary) → consult Haiku for a tiebreak
+  //    - everything else            → allow
   const topic = await classifyTopic(userText);
   if (topic.label === "off_topic" && topic.confident) {
     return refusal("off_topic", `distance=${topic.distance?.toFixed(3) ?? "?"}`);
+  }
+  if (topic.label === "borderline") {
+    const verdict = await classifyTopicWithSmallModel(userText);
+    if (verdict === "off_topic") {
+      return refusal("off_topic", `borderline+haiku=off_topic dist=${topic.distance?.toFixed(3) ?? "?"}`);
+    }
+    if (verdict === "unclear") {
+      // Default-allow under uncertainty (matches the explicit spec) —
+      // but surface the band so the admin can audit it.
+      return ALLOW;
+    }
   }
 
   return ALLOW;

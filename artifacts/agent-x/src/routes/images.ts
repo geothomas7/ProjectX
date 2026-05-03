@@ -7,6 +7,7 @@ import { computeImageCostUsd } from "../lib/pricing";
 import { logger } from "../lib/logger";
 import {
   checkInput,
+  checkOutput,
   checkRate,
   maybeFlagUser,
   refusalMessage,
@@ -56,11 +57,18 @@ router.post("/v1/images/generate", async (req: Request, res: Response) => {
 
   const decision = await route({ taskType: "image.generate" });
 
-  // Image prompts get the same input safety check as text. We surface
-  // the image-specific refusal message rather than the generic one so
-  // the user knows the prompt itself is the problem.
+  // Image prompts get the standard input safety check PLUS an image-
+  // specific moderation pass on the prompt itself (the threat model
+  // calls out unsafe image prompts as a distinct risk vs. unsafe chat).
+  // checkOutput's moderation API + heuristic fallback catches the same
+  // unsafe-content categories — reuse it on the prompt before we burn
+  // a (paid) gpt-image-1 call.
   const inputDecision = await checkInput({ userText: body.prompt });
-  if (inputDecision.blocked) {
+  const promptModeration = inputDecision.blocked
+    ? inputDecision
+    : await checkOutput({ text: body.prompt });
+  if (inputDecision.blocked || promptModeration.blocked) {
+    const dec = inputDecision.blocked ? inputDecision : promptModeration;
     await logUsage({
       userId: body.userId,
       courseId: body.courseId,
@@ -71,12 +79,12 @@ router.post("/v1/images/generate", async (req: Request, res: Response) => {
       costUsd: 0,
       latencyMs: 0,
       status: "blocked_input",
-      errorCode: `${inputDecision.reason}:${inputDecision.detail ?? ""}`.slice(0, 200),
+      errorCode: `${dec.reason}:${dec.detail ?? ""}`.slice(0, 200),
     });
-    void maybeFlagUser({ userId: body.userId, reason: inputDecision.reason ?? "blocked_input" });
+    void maybeFlagUser({ userId: body.userId, reason: dec.reason ?? "blocked_input" });
     res.json({
       blocked: true,
-      reason: inputDecision.reason ?? "image_unsafe_prompt",
+      reason: dec.reason ?? "image_unsafe_prompt",
       userMessage: refusalMessage("image_unsafe_prompt"),
       decision,
       images: [],
