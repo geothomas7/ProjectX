@@ -92,7 +92,15 @@ artifacts/scorm-converter/
 - Block reorder dense `0..n-1` math + concurrent-safety property (#14)
 - Admin role boundary decision — operator cannot touch admin/operator,
   privilege grants are owner-only (#53)
+- Stripe webhook signature verification — valid sig parses, wrong
+  secret rejected, tampered body rejected, expired timestamp rejected (#59)
+- Auth gating — `requireAuth` 401s without a session, `requireAdmin`
+  401/403s correctly, `requireAdminOrOperator` admits operators only,
+  `ADMIN_USER_IDS` env fallback works (#63)
 - Intake upload user/course binding (#79)
+- SCORM round-trip — real `buildScormZipBuffer` for both 1.2 and 2004:
+  zip is valid, manifest references slide PNGs, byte-for-byte payload
+  preservation (#67)
 - Agent X model routing rules + explicit override priority
 - Token → USD cost math
 - Class-merger utility (course-builder, scorm-converter)
@@ -103,12 +111,17 @@ artifacts/scorm-converter/
 
 **Playwright e2e (env-gated):**
 - course-builder landing + skip-link smoke (`BASE_URL`)
-- agent-x `/v1/routing` HTTP health (`AGENT_X_BASE_URL` or `BASE_URL`)
-- scorm-converter round-trip skeleton (`BASE_URL` + `SCORM_FIXTURE_PPTX`)
+- course-builder protected-route auth gate — `/dashboard`, `/editor`
+  must show an auth surface for anonymous visitors (`BASE_URL`, #63)
+- agent-x `/v1/routing` HTTP health (`AGENT_X_BASE_URL`)
+- scorm-converter round-trip end-to-end (`BASE_URL` + `SCORM_FIXTURE_PPTX`)
 
 **Accessibility:**
 - `pnpm test:a11y` runs the existing axe-on-Playwright audit against
-  the course-builder dev server.
+  the course-builder dev server. CI runs the same audit in a sibling
+  `a11y` job that boots the dev server and waits on it; the job is
+  gated on `secrets.A11Y_ENABLED == '1'` because Clerk dev keys are
+  required and PRs from forks don't have access to repo secrets.
 
 ---
 

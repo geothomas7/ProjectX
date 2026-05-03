@@ -23,3 +23,28 @@ test("landing page responds with 200 and contains the brand", async ({ page, req
   // doubles as a sanity check.
   await expect(page.locator("a.skip-link")).toBeVisible();
 });
+
+test("authenticated routes redirect anonymous visitors to sign-in (auth gate)", async ({ page }) => {
+  // Visiting protected app routes without a session must NOT render
+  // the dashboard/editor — Clerk should bounce us through sign-in.
+  // Regression for Task #63 from the browser side.
+  for (const path of ["/dashboard", "/editor"]) {
+    const response = await page.goto(path, { waitUntil: "domcontentloaded" });
+    // Either Clerk renders a sign-in/auth surface inline OR redirects;
+    // in both cases the URL or DOM should not be the protected page.
+    const url = page.url();
+    const onProtected = /\/dashboard(\/|$)|\/editor(\/|$)/.test(new URL(url).pathname);
+    if (onProtected) {
+      // If we stayed on the path, the page must be showing an auth
+      // surface (Clerk component or a "sign in" CTA), not the editor.
+      const hasAuthSurface = await page
+        .locator('a[href*="sign-in"], button:has-text("Sign in"), [data-clerk-component]')
+        .first()
+        .isVisible()
+        .catch(() => false);
+      expect(hasAuthSurface, `Expected an auth surface on ${path} for an anonymous user`).toBe(true);
+    }
+    // Status code should never be a 5xx — that would be a real failure.
+    if (response) expect(response.status()).toBeLessThan(500);
+  }
+});

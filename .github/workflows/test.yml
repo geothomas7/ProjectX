@@ -47,3 +47,30 @@ jobs:
           name: playwright-report
           path: playwright-report/
           retention-days: 7
+
+  a11y:
+    # Accessibility audit. Requires Clerk dev keys + a running
+    # course-builder server, so this job is opt-in: it runs only when
+    # the secrets are present (PR from a fork won't have them, and
+    # that's expected). Wired as a sibling job rather than a step in
+    # `test` so a missing-secret skip doesn't take down unit/e2e.
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    needs: test
+    if: ${{ env.RUN_A11Y == '1' }}
+    env:
+      RUN_A11Y: ${{ secrets.A11Y_ENABLED }}
+      VITE_CLERK_PUBLISHABLE_KEY: ${{ secrets.VITE_CLERK_PUBLISHABLE_KEY }}
+      CLERK_SECRET_KEY: ${{ secrets.CLERK_SECRET_KEY }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with: { version: 10 }
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile=false
+      - run: pnpm --filter @workspace/course-builder run dev &
+      - run: npx wait-on http://127.0.0.1:5173 --timeout 60000
+      - run: pnpm test:a11y
