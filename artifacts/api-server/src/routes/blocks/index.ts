@@ -5,6 +5,7 @@ import { requireAuth } from "../../lib/auth";
 import { scheduleSnapshot } from "../../lib/snapshot";
 import { rewriteBlock } from "../../lib/claude";
 import { enforceAiQuota, recordAiUsage } from "../../lib/billing";
+import { denseReorder, resolveDestinationIndex } from "../../lib/blocks/reorder";
 
 const router: IRouter = Router();
 type AuthReq = typeof import("express").request & { userId: string };
@@ -146,26 +147,24 @@ router.post("/blocks/:blockId/move", requireAuth, async (req, res): Promise<void
     const allBlocks = await tx.select().from(blocksTable)
       .where(eq(blocksTable.pageId, block.pageId))
       .orderBy(asc(blocksTable.sortOrder));
-    const idx = allBlocks.findIndex(b => b.id === blockId);
-    if (idx === -1) return;
-
-    let dest: number;
-    if (hasTargetIndex) {
-      dest = Math.max(0, Math.min(allBlocks.length - 1, Math.trunc(targetIndex as number)));
-    } else if (direction === "up") {
-      dest = Math.max(0, idx - 1);
-    } else {
-      dest = Math.min(allBlocks.length - 1, idx + 1);
-    }
-    if (dest === idx) return;
-
-    const reordered = allBlocks.slice();
-    const [moved] = reordered.splice(idx, 1);
-    reordered.splice(dest, 0, moved);
-    for (let i = 0; i < reordered.length; i++) {
-      if (reordered[i].sortOrder !== i) {
-        await tx.update(blocksTable).set({ sortOrder: i }).where(eq(blocksTable.id, reordered[i].id));
-      }
+    // Pure index-math is delegated to lib/blocks/reorder so the dense
+    // 0..n-1 invariant is unit-tested independently of the DB layer
+    // (regression for Task #14 — concurrent reorders must never leave
+    // duplicate or sparse sort_order values).
+    const dest = resolveDestinationIndex({
+      blocks: allBlocks.map((b) => ({ id: b.id, sortOrder: b.sortOrder })),
+      blockId,
+      direction: hasDirection ? direction : undefined,
+      targetIndex: hasTargetIndex ? (targetIndex as number) : undefined,
+    });
+    if (dest === null) return;
+    const updates = denseReorder(
+      allBlocks.map((b) => ({ id: b.id, sortOrder: b.sortOrder })),
+      blockId,
+      dest,
+    );
+    for (const u of updates) {
+      await tx.update(blocksTable).set({ sortOrder: u.sortOrder }).where(eq(blocksTable.id, u.id));
     }
   });
 

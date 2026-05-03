@@ -1,0 +1,49 @@
+name: Test
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile=false
+
+      # Vitest unit suites in every artifact (api-server, agent-x,
+      # course-builder, scorm-converter). Tests that need DATABASE_URL
+      # gate themselves with `test.skipIf` so this works without
+      # provisioning a database.
+      - run: pnpm test
+
+      # Playwright e2e suite (smoke layer). Heavy browsers are only
+      # installed when the workflow actually runs them.
+      - run: pnpm exec playwright install --with-deps chromium
+      - run: pnpm exec playwright test
+        env:
+          # Most e2e specs skip when these are unset — they exist as
+          # contracts so the suite stays green even before the full
+          # course-builder Clerk-test-mode wiring lands. Set these in
+          # CI when you want the specs to actually run.
+          BASE_URL: ${{ secrets.E2E_BASE_URL }}
+          API_BASE_URL: ${{ secrets.E2E_API_BASE_URL }}
+
+      - if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-report
+          path: playwright-report/
+          retention-days: 7

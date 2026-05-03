@@ -3,6 +3,7 @@ import { db, usersTable } from "@workspace/db";
 import { eq, sql, and, isNull, gt } from "drizzle-orm";
 import { requireAuth } from "../../lib/auth";
 import { requireAdmin, requireAdminOrOperator } from "../../lib/adminAuth";
+import { decideTargetMutation } from "../../lib/admin/authorizeDecision";
 
 type AuthReq = Request & { userId: string; userEmail: string };
 
@@ -10,15 +11,10 @@ const router: IRouter = Router();
 
 /**
  * Load the target row + the caller's role and decide whether the
- * caller may modify the target.
- *
- * Rules (defends against operator-led owner lockout):
- *   - You can never destructively act on yourself (self-suspend etc).
- *   - Only an owner (is_admin) may modify another admin or another
- *     operator. Operators are limited to plain users.
- *   - Only an owner may change is_operator (privilege grant).
- * Returns the loaded target row on success, or sends a 4xx and returns
- * null on rejection.
+ * caller may modify the target. The actual rule set lives in the pure
+ * `decideTargetMutation` helper (regression-tested for Task #53);
+ * this thin wrapper just performs the two DB lookups, calls the
+ * decision function, and translates a `deny` into the HTTP response.
  */
 async function authorizeTargetMutation(
   req: Request,
@@ -41,28 +37,14 @@ async function authorizeTargetMutation(
     .select()
     .from(usersTable)
     .where(eq(usersTable.id, targetId));
-  if (!target) {
-    res.status(404).json({ error: "User not found" });
-    return null;
-  }
 
-  if (!opts.allowSelf && target.id === meId) {
-    res.status(400).json({ error: "Cannot perform this action on yourself" });
-    return null;
-  }
-
-  // Operators may not touch admins or other operators.
-  if (
-    !callerIsAdmin &&
-    (target.isAdmin || target.isOperator) &&
-    target.id !== meId
-  ) {
-    res.status(403).json({ error: "Owner-only target" });
-    return null;
-  }
-
-  if (opts.requireOwnerForPrivileged && !callerIsAdmin) {
-    res.status(403).json({ error: "Owner-only action" });
+  const decision = decideTargetMutation(
+    { id: meId, isAdmin: callerIsAdmin },
+    target ? { id: target.id, isAdmin: target.isAdmin, isOperator: target.isOperator } : null,
+    opts,
+  );
+  if (decision.kind === "deny") {
+    res.status(decision.status).json({ error: decision.error });
     return null;
   }
 
