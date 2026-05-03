@@ -53,7 +53,10 @@ Field rules:
 - "id": unique snake_case identifier. Use plain English (audience_role,
   primary_outcome, tone, source_materials, reference_links, ...).
 - "label": ≤ 80 characters, written in second person ("Who is this for?").
-- "helpText": optional, ≤ 120 characters. Omit when the label is self-evident.
+- "help_text": optional, ≤ 120 characters. Omit when the label is
+  self-evident.
+- "placeholder": optional, ≤ 80 characters. Use only on free_text /
+  link_input questions to suggest the kind of answer expected.
 - "type": one of the five values above.
     * chip_select   — user picks ONE option from a small set.
     * multi_select  — user picks ANY number of options.
@@ -63,9 +66,11 @@ Field rules:
 - "options": REQUIRED for chip_select and multi_select. Provide 2–6 short
   labels, each ≤ 30 characters. FORBIDDEN for the other three types.
 - "subjective": true when the answer is a matter of taste / style / personal
-  preference (tone, voice, things-to-avoid, success-criteria). The UI renders
-  a dashed "Decide for me" affordance for subjective questions; if the user
-  picks it, the planner will make a reasonable choice. Default false.
+  preference (tone, voice, things-to-avoid, success-criteria). The server
+  will automatically append a "Decide for me" chip to subjective chip_select
+  questions, and the UI renders a dashed companion button for non-chip
+  subjective questions; if the user picks either, the planner will make a
+  reasonable choice. Default false.
 - "required": true for at most ONE question — the single most critical
   decision. All other questions default to false.
 
