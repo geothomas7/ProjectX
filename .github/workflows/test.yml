@@ -31,13 +31,15 @@ jobs:
       # Vitest unit suites in every artifact (api-server, agent-x,
       # course-builder, scorm-converter). Tests that need DATABASE_URL
       # gate themselves with `test.skipIf` so this works without
-      # provisioning a database.
-      - run: pnpm test
+      # provisioning a database. `pnpm test` is unit-only — the e2e
+      # suite is its own step below so the Playwright browser install
+      # only happens when we actually run e2e.
+      - run: pnpm test:unit
 
-      # Playwright e2e suite (smoke layer). Heavy browsers are only
-      # installed when the workflow actually runs them.
+      # Playwright e2e suite (smoke layer). Browsers installed once,
+      # then a single `test:e2e` invocation runs every spec.
       - run: pnpm exec playwright install --with-deps chromium
-      - run: pnpm exec playwright test
+      - run: pnpm test:e2e
         env:
           # Most e2e specs skip when these are unset — they exist as
           # contracts so the suite stays green even before the full
