@@ -145,7 +145,26 @@ npm install -g dotenv-cli
 dotenv -e .env.local -- pnpm --filter @workspace/api-server dev
 ```
 
-**Every service requires `PORT`** on its command line. The three Vite-based artifacts (`course-builder`, `scorm-converter`, and `mockup-sandbox`) **also require `BASE_PATH`**. Anything missing throws a clear error on startup.
+**The easy way — start everything at once:**
+
+```bash
+pnpm dev
+```
+
+This boots all four services in one terminal with labelled, color-coded output:
+
+| Label   | Artifact                       | Default port | Default `BASE_PATH` |
+| ------- | ------------------------------ | ------------ | ------------------- |
+| `api`   | `@workspace/api-server`        | `8080`       | n/a                 |
+| `course`| `@workspace/course-builder`    | `5173`       | `/`                 |
+| `agent` | `@workspace/agent-x`           | `9000`       | n/a                 |
+| `scorm` | `@workspace/scorm-converter`   | `5174`       | `/`                 |
+
+Override any port or base path by exporting the matching env var before running (e.g. `COURSE_PORT=3000 pnpm dev`, or `API_PORT`, `AGENT_PORT`, `SCORM_PORT`, `COURSE_BASE_PATH`, `SCORM_BASE_PATH`). The mockup sandbox is intentionally not included — it's a design tool that's almost never needed locally.
+
+If one service crashes on startup, `pnpm dev` tears the rest down so you don't end up with a half-running app.
+
+**Or, if you'd rather start each service by hand** (every service requires `PORT`; the Vite-based artifacts also require `BASE_PATH`; anything missing throws a clear error on startup):
 
 ```bash
 # API server (the backend) — needs PORT only
