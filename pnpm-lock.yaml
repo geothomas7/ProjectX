@@ -331,6 +331,9 @@ importers:
       '@workspace/test-config':
         specifier: workspace:*
         version: link:../../lib/test-config
+      '@workspace/test-fixtures':
+        specifier: workspace:*
+        version: link:../../lib/test-fixtures
       esbuild:
         specifier: 0.27.3
         version: 0.27.3
@@ -1020,6 +1023,15 @@ importers:
       vitest:
         specifier: ^2.1.9
         version: 2.1.9(@types/node@25.3.5)(jsdom@29.0.2(@noble/hashes@1.8.0))(lightningcss@1.31.1)
+
+  lib/test-fixtures:
+    dependencies:
+      '@workspace/db':
+        specifier: workspace:*
+        version: link:../db
+      drizzle-orm:
+        specifier: ^0.45.1
+        version: 0.45.1(@types/pg@8.18.0)(pg@8.20.0)
 
   scripts:
     dependencies:

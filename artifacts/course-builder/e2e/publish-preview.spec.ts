@@ -40,6 +40,34 @@ test("publish exposes a share link that renders for anonymous visitors", async (
   await anonCtx.close();
 });
 
+test("/preview/:id renders the published course without auth", async ({ browser, page, context }) => {
+  await context.addCookies([
+    {
+      name: "__clerk_testing_token",
+      value: process.env.CLERK_TESTING_TOKEN!,
+      url: process.env.BASE_URL!,
+    },
+  ]);
+
+  // Discover a published course id from the dashboard so the spec is
+  // self-contained — no external fixture required.
+  await page.goto("/dashboard", { waitUntil: "networkidle" });
+  const card = page.locator('[data-testid="course-card"][data-course-id]').first();
+  await expect(card).toBeVisible({ timeout: 15_000 });
+  const courseId = await card.getAttribute("data-course-id");
+  expect(courseId).toBeTruthy();
+
+  // Hit the public /preview/:id route from a brand-new (anonymous) context.
+  const anonCtx = await browser.newContext();
+  const anonPage = await anonCtx.newPage();
+  const res = await anonPage.goto(`/preview/${courseId}`, { waitUntil: "networkidle" });
+  expect(res?.status(), "anonymous /preview/:id render").toBeLessThan(400);
+  await expect(anonPage.locator("h1, h2").first()).toBeVisible({ timeout: 15_000 });
+  // Must not bounce to a sign-in surface.
+  await expect(anonPage).not.toHaveURL(/sign-in|sign_in|login/i);
+  await anonCtx.close();
+});
+
 test("editor preview tab renders the course without leaving the editor", async ({ page, context }) => {
   await context.addCookies([
     {

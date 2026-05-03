@@ -43,6 +43,7 @@
     "@types/node": "catalog:",
     "@types/supertest": "^7.2.0",
     "@workspace/test-config": "workspace:*",
+    "@workspace/test-fixtures": "workspace:*",
     "esbuild": "^0.27.3",
     "esbuild-plugin-pino": "^2.3.3",
     "pino-pretty": "^13",
