@@ -145,10 +145,13 @@ test.skip(
   !cloudEnabled,
   "Set SCORM_CLOUD_API_KEY + SCORM_CLOUD_APP_ID to run conformance check",
 );
-test("conformance: SCORM Cloud imports the produced zip without errors", async ({ request }) => {
+test("conformance: SCORM Cloud imports the produced zip without errors", async ({ playwright }) => {
   // Re-use the round-trip output by re-running the minimum needed
   // steps. Kept as its own test so the cheap round-trip can run
   // without paying for SCORM Cloud minutes on every CI run.
+  // Pin the api request context to API_BASE_URL so this works even
+  // when course-builder and api-server are at different hosts in CI.
+  const request = await playwright.request.newContext({ baseURL: apiBase });
   const fixture = await readFile(process.env.SCORM_FIXTURE_PPTX!);
   const create = await request.post("/api/scorm/jobs", {
     data: {
