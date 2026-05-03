@@ -6,7 +6,7 @@ import { generateCoursePlan, generateModuleContent, generateQualityReview, refin
 import { buildScormPackage } from "../../lib/scorm";
 import { snapshotCourse, restoreCourseSnapshot } from "../../lib/snapshot";
 import { publishGenerationEvent, subscribeToGenerationEvents, requestAbort, shouldAbort, clearAbort, tryAcquireGenerationLock, releaseGenerationLock } from "../../lib/generationEvents";
-import { runAgentTurn } from "../../lib/agent/orchestrator";
+import { runAgentTurn, snapshotIfMutating } from "../../lib/agent/proxy";
 import {
   enforceAiQuota,
   enforceCourseQuota,
@@ -706,10 +706,15 @@ router.post("/courses/:id/agent", requireAuth, enforceAiQuota, async (req, res):
       message,
       context: context && typeof context === "object" ? context : undefined,
     });
-    // Best-effort usage record — orchestrator may have triggered 0..N
-    // underlying model calls; we charge one "refine" tick per turn so the
-    // user-visible quota matches their chat-turn count.
+    // Best-effort usage record — Agent X already wrote per-call rows for
+    // every model invocation it made; this `refine` tick is the legacy
+    // quota counter the user-visible per-day quota reads from.
     await recordAiUsage(userId, "refine");
+    // Schedule a course-version snapshot when the orchestrator mutated
+    // plan/blocks (refined plan, rewrote block, added quiz). Lifted up
+    // here from the old in-process orchestrator so Agent X stays
+    // unaware of api-server's snapshot/lock infrastructure.
+    snapshotIfMutating({ courseId: id, userId, result: out });
     res.json(out);
   } catch (err) {
     const msg = err instanceof Error ? err.message : "Agent turn failed";
