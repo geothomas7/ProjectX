@@ -84,7 +84,7 @@ Before pushing to GitHub (or merging an Agent task), run these from the repo roo
 - [ ] If you added or renamed an env var: it's documented in `.env.example`.
 - [ ] If you changed architecture, dependencies, or a major feature surface: `replit.md` is updated in the same commit.
 
-To run a single artifact during local dev, see the **Run it locally** section of the README — every artifact requires `PORT` on its command line, and the two Vite-based web apps (`course-builder` and `scorm-converter`) also require `BASE_PATH`. `api-server` and `agent-x` do **not** need `BASE_PATH`.
+To run a single artifact during local dev, see the **Run it locally** section of the README — every artifact requires `PORT` on its command line, and the three Vite-based artifacts (`course-builder`, `scorm-converter`, and `mockup-sandbox`) also require `BASE_PATH`. `api-server` and `agent-x` do **not** need `BASE_PATH`.
 
 ---
 
