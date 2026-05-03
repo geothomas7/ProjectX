@@ -1,16 +1,14 @@
-import { db, routingExamplesTable } from "@workspace/db";
+import { db } from "@workspace/db";
 import { sql } from "drizzle-orm";
-import { localEmbed, vectorLiteral } from "./aiEmbedding";
+import { localEmbed, vectorLiteral } from "./localEmbed";
 import { logger } from "./logger";
-import type { TaskType } from "./aiRouter";
+import type { TaskType } from "./router";
 
 /**
- * Seed routing_examples on server boot, idempotently. We compare the
- * existing distinct (task_type, example_prompt) pairs against the desired
- * set and insert anything missing. Re-running is cheap and safe.
- *
- * Used by the embedding fallback in aiRouter.route(): a free-text prompt
- * with no explicit task type lands on its nearest neighbour here.
+ * Bootstrap pgvector + routing_examples + ai_usage_events extended columns
+ * on Agent X startup. Idempotent and safe across both fresh and legacy
+ * databases. Used by the embedding fallback in router.route() and by every
+ * /v1/chat call (which writes to ai_usage_events).
  */
 
 const SEEDS: { taskType: TaskType; prompt: string }[] = [
@@ -41,9 +39,6 @@ const SEEDS: { taskType: TaskType; prompt: string }[] = [
 
 export async function seedRoutingExamples(): Promise<void> {
   try {
-    // Ensure pgvector + the schema this seed depends on exist before we
-    // try to query routing_examples. This is the runtime equivalent of a
-    // migration step for environments without a migration toolchain run.
     await db.execute(sql`CREATE EXTENSION IF NOT EXISTS vector`);
     await db.execute(sql`
       CREATE TABLE IF NOT EXISTS routing_examples (
@@ -58,8 +53,8 @@ export async function seedRoutingExamples(): Promise<void> {
       CREATE UNIQUE INDEX IF NOT EXISTS routing_examples_task_prompt_uniq
         ON routing_examples (task_type, example_prompt)
     `);
-    // Bootstrap ai_usage_events expanded columns (gateway metering).
-    // Idempotent — safe on fresh and legacy databases.
+    // Ensure ai_usage_events has the canonical extended columns so any
+    // service writing to it (Agent X, legacy api-server billing path) works.
     await db.execute(sql`
       ALTER TABLE ai_usage_events
         ADD COLUMN IF NOT EXISTS course_id uuid,
@@ -83,11 +78,12 @@ export async function seedRoutingExamples(): Promise<void> {
       CREATE INDEX IF NOT EXISTS ai_usage_events_user_id_created_at_idx
         ON ai_usage_events (user_id, created_at)
     `);
+
     const existing = await db.execute<{ task_type: string; example_prompt: string }>(
       sql`SELECT task_type, example_prompt FROM routing_examples`,
     );
-    const have = new Set(existing.rows.map(r => `${r.task_type}::${r.example_prompt}`));
-    const toInsert = SEEDS.filter(s => !have.has(`${s.taskType}::${s.prompt}`));
+    const have = new Set(existing.rows.map((r) => `${r.task_type}::${r.example_prompt}`));
+    const toInsert = SEEDS.filter((s) => !have.has(`${s.taskType}::${s.prompt}`));
     if (toInsert.length === 0) {
       logger.info({ have: have.size }, "routing_examples already seeded");
       return;
@@ -100,7 +96,10 @@ export async function seedRoutingExamples(): Promise<void> {
         ON CONFLICT (task_type, example_prompt) DO NOTHING
       `);
     }
-    logger.info({ inserted: toInsert.length, total: have.size + toInsert.length }, "routing_examples seeded");
+    logger.info(
+      { inserted: toInsert.length, total: have.size + toInsert.length },
+      "routing_examples seeded",
+    );
   } catch (err) {
     logger.warn({ err }, "seedRoutingExamples failed (non-fatal)");
   }

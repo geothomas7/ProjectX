@@ -1,10 +1,10 @@
 /**
- * Provider/model price table — input + output USD per 1M tokens.
+ * Agent X pricing table — input + output USD per 1M tokens.
  * Cost is computed locally from these numbers; we never trust provider
  * cost headers (some providers don't return them, others can change).
  *
- * To change which model a task uses, edit the routing rules in aiRouter.ts.
- * To add a new model, add a row here AND a `callProvider` branch in aiGateway.ts.
+ * Keys are Agent X's *internal* model id, which for OpenRouter-routed
+ * models matches the OpenRouter model slug (e.g. "anthropic/claude-sonnet-4.5").
  */
 export interface ModelPrice {
   provider: string;
@@ -14,18 +14,22 @@ export interface ModelPrice {
 }
 
 export const MODEL_PRICES: Record<string, ModelPrice> = {
-  "claude-sonnet-4-5": {
-    provider: "anthropic",
-    modelId: "claude-sonnet-4-5",
+  // Routed via OpenRouter. Prices mirror Anthropic's published rates;
+  // OpenRouter passes through with a small markup, so this is a lower
+  // bound for cost reporting. Update when OpenRouter publishes deltas.
+  "anthropic/claude-sonnet-4.5": {
+    provider: "openrouter",
+    modelId: "anthropic/claude-sonnet-4.5",
     inputPer1M: 3.0,
     outputPer1M: 15.0,
   },
-  "claude-haiku-4-5": {
-    provider: "anthropic",
-    modelId: "claude-haiku-4-5",
+  "anthropic/claude-haiku-4.5": {
+    provider: "openrouter",
+    modelId: "anthropic/claude-haiku-4.5",
     inputPer1M: 1.0,
     outputPer1M: 5.0,
   },
+  // Local deterministic embedder — no external cost.
   "local-hash-256": {
     provider: "local-hash",
     modelId: "local-hash-256",
@@ -42,7 +46,11 @@ export function priceOf(modelId: string): ModelPrice {
   return p;
 }
 
-export function computeCostUsd(modelId: string, inputTokens: number, outputTokens: number): number {
+export function computeCostUsd(
+  modelId: string,
+  inputTokens: number,
+  outputTokens: number,
+): number {
   const p = priceOf(modelId);
   return (
     (inputTokens / 1_000_000) * p.inputPer1M +

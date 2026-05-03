@@ -1,14 +1,10 @@
 import { EMBEDDING_DIM } from "@workspace/db";
 
 /**
- * Local deterministic embedding for routing fallback. This is intentionally
- * tiny and dependency-free: we hash bag-of-words tokens into a fixed-dim
- * vector and L2-normalise it. Good enough for "which task type does this
- * prompt sound like?" nearest-neighbour against a small seed set.
- *
- * To swap to a real embedding provider (OpenAI / Voyage / Cohere) later,
- * replace this function and re-seed routing_examples — the dimensionality
- * lives in EMBEDDING_DIM and the routing_examples.embedding column.
+ * Local deterministic embedding for routing fallback. Tiny and dependency-free:
+ * we hash bag-of-words tokens into a fixed-dim vector and L2-normalise it.
+ * Good enough for "which task type does this prompt sound like?" against a
+ * small seed set.
  */
 
 function hash32(str: string): number {
@@ -38,7 +34,6 @@ export function localEmbed(text: string): number[] {
     v[a] += 1;
     v[b] += 1;
   }
-  // L2 normalise
   let mag = 0;
   for (const x of v) mag += x * x;
   mag = Math.sqrt(mag) || 1;
@@ -46,7 +41,6 @@ export function localEmbed(text: string): number[] {
   return v;
 }
 
-/** Pretty-print a Node number[] as a pgvector literal (e.g. "[0.1,0.2,...]"). */
 export function vectorLiteral(vec: number[]): string {
   return "[" + vec.map((x) => x.toString()).join(",") + "]";
 }

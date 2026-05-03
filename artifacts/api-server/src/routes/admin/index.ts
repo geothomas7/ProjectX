@@ -5,6 +5,7 @@ import waitlistRouter from "./waitlist";
 import aiUsageRouter from "./aiUsage";
 import errorsRouter from "./errors";
 import settingsRouter from "./settings";
+import routingRouter from "./routing";
 import { requireAuth } from "../../lib/auth";
 import { requireAdminOrOperator } from "../../lib/adminAuth";
 import { db, usersTable } from "@workspace/db";
@@ -58,5 +59,6 @@ router.use(waitlistRouter);
 router.use(aiUsageRouter);
 router.use(errorsRouter);
 router.use(settingsRouter);
+router.use(routingRouter);
 
 export default router;

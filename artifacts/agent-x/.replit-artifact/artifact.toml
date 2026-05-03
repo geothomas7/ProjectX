@@ -1,0 +1,29 @@
+kind = "api"
+previewPath = "/agent-x"
+title = "Agent X"
+
+[[services]]
+localPort = 9000
+name = "Agent X"
+paths = ["/agent-x"]
+
+[services.development]
+run = "pnpm --filter @workspace/agent-x run dev"
+
+[services.production]
+
+[services.production.build]
+args = ["pnpm", "--filter", "@workspace/agent-x", "run", "build"]
+
+[services.production.build.env]
+NODE_ENV = "production"
+
+[services.production.run]
+args = ["node", "--enable-source-maps", "artifacts/agent-x/dist/index.mjs"]
+
+[services.production.run.env]
+PORT = "9000"
+NODE_ENV = "production"
+
+[services.production.health.startup]
+path = "/agent-x/healthz"

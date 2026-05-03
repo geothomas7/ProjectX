@@ -10,7 +10,6 @@
     "typecheck": "tsc -p tsconfig.json --noEmit"
   },
   "dependencies": {
-    "@anthropic-ai/sdk": "^0.90.0",
     "@clerk/express": "^2.1.4",
     "@google-cloud/storage": "^7.19.0",
     "@napi-rs/canvas": "^0.1.100",
@@ -24,7 +23,6 @@
     "google-auth-library": "^10.6.2",
     "http-proxy-middleware": "^3.0.5",
     "jszip": "^3.10.1",
-    "openai": "^6.34.0",
     "pdfjs-dist": "^5.7.284",
     "pino": "^9",
     "pino-http": "^10",
