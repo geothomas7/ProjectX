@@ -3,7 +3,7 @@ previewPath = "/agent-x"
 title = "Agent X"
 
 [[services]]
-localPort = 8090
+localPort = 9000
 name = "Agent X"
 paths = ["/agent-x"]
 
@@ -22,7 +22,7 @@ NODE_ENV = "production"
 args = ["node", "--enable-source-maps", "artifacts/agent-x/dist/index.mjs"]
 
 [services.production.run.env]
-PORT = "8090"
+PORT = "9000"
 NODE_ENV = "production"
 
 [services.production.health.startup]
