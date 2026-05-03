@@ -7,6 +7,8 @@ import { logUsage } from "../usage";
 import { computeCostUsd } from "../pricing";
 import { logger } from "../logger";
 import { TOOL_DEFINITIONS, executeTool, type ToolOutcome } from "./tools";
+import { withSafetyPreamble, checkInput, checkOutput, maybeFlagUser } from "../safety";
+import { SafetyRefusalError } from "./wrappers";
 
 /**
  * Agent X orchestrator (Task #72).
@@ -227,13 +229,13 @@ export async function runAgentTurn(input: AgentTurnInput, emit: EmitFn): Promise
   const messages: ChatMessage[] = [
     {
       role: "system",
-      content: `${ORCHESTRATOR_SYSTEM}
+      content: withSafetyPreamble(`${ORCHESTRATOR_SYSTEM}
 
 CONTEXT:
 ${ctxLines.join("\n")}
 
 COURSE OUTLINE (use these IDs for add_quiz_block):
-${outline}`,
+${outline}`),
     },
     ...tail.map<ChatMessage>((m) => ({
       role: m.role === "assistant" ? "assistant" : "user",
@@ -241,6 +243,45 @@ ${outline}`,
     })),
     { role: "user", content: input.message },
   ];
+
+  // Pre-call safety check on the user's message. If it trips the
+  // off-topic classifier or an injection regex, surface a friendly
+  // refusal as a normal `message` turn (intent="ambiguous" so the chat
+  // panel renders it in the standard bubble — no special UI required).
+  const inputDecision = await checkInput({ userText: input.message });
+  if (inputDecision.blocked) {
+    const refusal: AgentTurnResult = {
+      type: "message",
+      intent: "ambiguous",
+      assistantMessage: inputDecision.userMessage ?? "I can't help with that request.",
+      metadata: {
+        intent: "ambiguous",
+        action: "blocked",
+        blocked: true,
+        reason: inputDecision.reason,
+        userMessage: inputDecision.userMessage,
+      },
+    };
+    // Best-effort usage row for the admin Errors view. We log against
+    // agent.classify since that's the model that *would* have run.
+    await logUsage({
+      userId: input.userId,
+      courseId: input.courseId,
+      taskType: "agent.classify",
+      decision: { provider: "openrouter", modelId: "anthropic/claude-haiku-4.5", route: "rule", taskType: "agent.classify" },
+      inputTokens: 0,
+      outputTokens: 0,
+      costUsd: 0,
+      latencyMs: 0,
+      status: "blocked_input",
+      errorCode: `${inputDecision.reason}:${inputDecision.detail ?? ""}`.slice(0, 200),
+    });
+    void maybeFlagUser({ userId: input.userId, reason: inputDecision.reason ?? "blocked_input" });
+    emit({ event: "message", data: { intent: refusal.intent, metadata: refusal.metadata } });
+    await persistTurns({ courseId: input.courseId, userMessage: input.message, result: refusal });
+    emit({ event: "done", data: refusal });
+    return refusal;
+  }
 
   // Route the orchestrator call itself (Haiku via agent.classify).
   const decision = await route({ taskType: "agent.classify" });
@@ -276,6 +317,30 @@ ${outline}`,
     });
 
     assistantText = resp.text ?? "";
+    // Output safety check on the orchestrator's plain-text reply (when
+    // it didn't pick a tool). We DON'T re-check tool-call branches —
+    // those don't surface model text directly; their result strings are
+    // generated server-side from tool outcomes.
+    if (resp.toolCalls.length === 0 && assistantText.length > 0) {
+      const outDec = await checkOutput({ text: assistantText });
+      if (outDec.blocked) {
+        await logUsage({
+          userId: input.userId,
+          courseId: input.courseId,
+          taskType: decision.taskType,
+          decision,
+          inputTokens: inTok,
+          outputTokens: outTok,
+          costUsd: 0,
+          latencyMs,
+          status: "blocked_output",
+          errorCode: `${outDec.reason}:${outDec.detail ?? ""}`.slice(0, 200),
+        });
+        void maybeFlagUser({ userId: input.userId, reason: outDec.reason ?? "blocked_output" });
+        // Replace the model's text with the safe refusal copy.
+        assistantText = outDec.userMessage ?? "I can't share that response.";
+      }
+    }
     if (resp.toolCalls.length > 0) {
       const tc = resp.toolCalls[0];
       emit({ event: "tool_call", data: { name: tc.name, arguments: tc.arguments } });
@@ -288,6 +353,29 @@ ${outline}`,
     }
   } catch (err) {
     const latencyMs = Date.now() - started;
+    // Distinguish a SafetyRefusalError (raised by an internal tool's
+    // output check) from a real provider error so the user sees the
+    // right copy.
+    if (err instanceof SafetyRefusalError) {
+      void maybeFlagUser({ userId: input.userId, reason: err.reason });
+      const friendly = err.userMessage || "I can't share that response.";
+      const result: AgentTurnResult = {
+        type: "message",
+        intent: "ambiguous",
+        assistantMessage: friendly,
+        metadata: {
+          intent: "ambiguous",
+          action: "blocked",
+          blocked: true,
+          reason: err.reason,
+          userMessage: friendly,
+        },
+      };
+      emit({ event: "message", data: { intent: result.intent, metadata: result.metadata } });
+      await persistTurns({ courseId: input.courseId, userMessage: input.message, result });
+      emit({ event: "done", data: result });
+      return result;
+    }
     const errorCode = err instanceof Error ? err.message.slice(0, 200) : "unknown";
     await logUsage({
       userId: input.userId,

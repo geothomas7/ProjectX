@@ -7,3 +7,5 @@ export * from "./waitlist";
 export * from "./platformSettings";
 export * from "./emailLog";
 export * from "./scormConverter";
+export * from "./safetyExamples";
+export * from "./userSafetyFlags";

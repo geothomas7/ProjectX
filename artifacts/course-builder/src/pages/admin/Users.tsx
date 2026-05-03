@@ -51,7 +51,13 @@ type SortDir = "asc" | "desc";
 
 export default function AdminUsers() {
   useDocumentTitle("Admin · Users");
-  const [search, setSearch] = useState("");
+  // Honour `?userId=<uuid>` (used by the admin Errors → "View user" link)
+  // by pre-filling the search box. The list query already searches by id.
+  const [search, setSearch] = useState(() => {
+    if (typeof window === "undefined") return "";
+    const sp = new URLSearchParams(window.location.search);
+    return sp.get("userId") ?? sp.get("q") ?? "";
+  });
   const [status, setStatus] = useState<StatusFilter>("all");
   const [sort, setSort] = useState<SortField>("created_at");
   const [dir, setDir] = useState<SortDir>("desc");

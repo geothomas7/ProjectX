@@ -12,6 +12,7 @@ import {
   extractJson,
   parseClarifyingQuestion,
 } from "./prompts";
+import { withSafetyPreamble, checkOutput } from "../safety";
 
 /**
  * In-process wrappers around the LLM tasks the orchestrator's tools call.
@@ -35,6 +36,18 @@ function estimateInputTokens(messages: ChatMessage[]): number {
   return Math.max(1, Math.ceil(totalCharsIn(messages) / 4));
 }
 
+/**
+ * Thrown by an internal task call when checkOutput refuses the model's
+ * response. Carries the structured refusal payload so the orchestrator
+ * can surface it as a friendly message instead of an opaque 500.
+ */
+export class SafetyRefusalError extends Error {
+  constructor(public readonly reason: string, public readonly userMessage: string) {
+    super(`safety_refusal:${reason}`);
+    this.name = "SafetyRefusalError";
+  }
+}
+
 interface RunInternalOpts {
   taskType: TaskType;
   system: string;
@@ -48,7 +61,7 @@ interface RunInternalOpts {
 export async function runInternalTask(opts: RunInternalOpts): Promise<string> {
   const decision = await route({ taskType: opts.taskType });
   const messages: ChatMessage[] = [
-    { role: "system", content: opts.system },
+    { role: "system", content: withSafetyPreamble(opts.system) },
     { role: "user", content: opts.user },
   ];
   const started = Date.now();
@@ -64,6 +77,27 @@ export async function runInternalTask(opts: RunInternalOpts): Promise<string> {
       result.inputTokens != null && result.outputTokens != null ? "ok" : "ok_estimated_tokens";
     const inTok = result.inputTokens ?? estimateInputTokens(messages);
     const outTok = result.outputTokens ?? estimateTokens(result.text);
+
+    // Output moderation + system-prompt-leak check on every internal call
+    // — orchestrator-driven LLM output is rendered to users just like a
+    // direct chat reply, so it gets the same safety gate.
+    const outDec = await checkOutput({ text: result.text });
+    if (outDec.blocked) {
+      await logUsage({
+        userId: opts.userId,
+        courseId: opts.courseId,
+        taskType: decision.taskType,
+        decision,
+        inputTokens: inTok,
+        outputTokens: outTok,
+        costUsd: computeCostUsd(decision.modelId, inTok, outTok),
+        latencyMs,
+        status: "blocked_output",
+        errorCode: `${outDec.reason}:${outDec.detail ?? ""}`.slice(0, 200),
+      });
+      throw new SafetyRefusalError(outDec.reason ?? "unsafe_output", outDec.userMessage ?? "");
+    }
+
     await logUsage({
       userId: opts.userId,
       courseId: opts.courseId,
@@ -77,6 +111,10 @@ export async function runInternalTask(opts: RunInternalOpts): Promise<string> {
     });
     return result.text;
   } catch (err) {
+    // SafetyRefusalError already wrote a `blocked_output` row above —
+    // rethrow without writing another `error` row so the admin Errors
+    // view doesn't double-count it.
+    if (err instanceof SafetyRefusalError) throw err;
     const latencyMs = Date.now() - started;
     const errorCode = err instanceof Error ? err.message.slice(0, 200) : "unknown";
     await logUsage({

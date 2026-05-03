@@ -42,6 +42,7 @@ const KIND_LABELS: Record<string, string> = {
   signup: "New signup",
   publish: "Course published",
   ai_error: "AI error",
+  safety_flag: "Safety flag",
 };
 
 export default function AdminDashboard() {
@@ -122,7 +123,9 @@ export default function AdminDashboard() {
                               ? "bg-success/10 text-success"
                               : a.kind === "publish"
                                 ? "bg-primary/10 text-primary"
-                                : "bg-destructive/10 text-destructive"
+                                : a.kind === "safety_flag"
+                                  ? "bg-amber-500/10 text-amber-700"
+                                  : "bg-destructive/10 text-destructive"
                           }`}
                         >
                           {KIND_LABELS[a.kind] || a.kind}

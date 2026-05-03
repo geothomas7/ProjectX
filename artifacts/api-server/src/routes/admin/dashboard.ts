@@ -88,6 +88,17 @@ router.get(
         ORDER BY created_at DESC
         LIMIT 20
       )
+      UNION ALL
+      (
+        SELECT 'safety_flag' AS kind, last_seen_at AS created_at,
+               COALESCE(u.email, f.user_id::text) AS label,
+               (COALESCE(f.last_reason, 'flagged') ||
+                ' · ' || f.refusal_count_24h::text || ' refusals/24h') AS detail
+        FROM user_safety_flags f
+        LEFT JOIN users u ON u.id = f.user_id
+        ORDER BY last_seen_at DESC
+        LIMIT 20
+      )
       ORDER BY created_at DESC
       LIMIT 20
     `);

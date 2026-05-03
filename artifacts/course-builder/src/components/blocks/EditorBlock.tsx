@@ -354,8 +354,19 @@ function ImageEditor({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ prompt, courseId }),
       });
-      if (!r.ok) throw new Error((await r.json()).error || "Generation failed");
-      const { src } = await r.json();
+      const body = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(body?.error || "Generation failed");
+      // Structured safety refusal: render the user-facing copy as a
+      // toast, leave the prompt in the box so the user can edit it.
+      if (body?.blocked) {
+        toast({
+          title: "Image request blocked",
+          description: body.userMessage || "That prompt didn't pass our safety check.",
+          variant: "destructive",
+        });
+        return;
+      }
+      const { src } = body as { src: string };
       persistSrc(src);
       setUrlInput(src);
       setTab("url");

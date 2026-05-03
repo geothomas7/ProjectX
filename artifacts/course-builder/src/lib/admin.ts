@@ -139,7 +139,12 @@ export type AdminError = {
   outputTokens: number | null;
   costUsd: number | null;
   latencyMs: number | null;
+  reason: string | null;
+  flagged: boolean;
+  refusalCount24h: number | null;
 };
+
+export type AdminErrorsFilter = "all" | "errors" | "blocked" | "flagged";
 
 export type AdminSettings = {
   settings: Record<
@@ -338,8 +343,10 @@ export async function fetchAiUsage(days: number): Promise<AiUsageSummary> {
   return jsonOrThrow<AiUsageSummary>(r);
 }
 
-export async function fetchAdminErrors(): Promise<{ errors: AdminError[] }> {
-  const r = await fetch(api("/admin/errors"), { credentials: "include" });
+export async function fetchAdminErrors(
+  filter: AdminErrorsFilter = "all",
+): Promise<{ errors: AdminError[] }> {
+  const r = await fetch(api(`/admin/errors?filter=${filter}`), { credentials: "include" });
   return jsonOrThrow<{ errors: AdminError[] }>(r);
 }
 

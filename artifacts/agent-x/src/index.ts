@@ -1,6 +1,7 @@
 import app from "./app";
 import { logger } from "./lib/logger";
 import { seedRoutingExamples } from "./lib/seed";
+import { seedSafetyExamples } from "./lib/safety/seed";
 
 const rawPort = process.env["PORT"];
 if (!rawPort) {
@@ -12,6 +13,7 @@ if (Number.isNaN(port) || port <= 0) {
 }
 
 void seedRoutingExamples();
+void seedSafetyExamples();
 
 app.listen(port, (err) => {
   if (err) {

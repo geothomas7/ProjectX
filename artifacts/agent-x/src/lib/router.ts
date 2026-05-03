@@ -48,7 +48,7 @@ export const TASK_TYPE_RULES: Record<TaskType, { provider: string; modelId: stri
   "agent.classify":  { provider: "openrouter", modelId: "anthropic/claude-haiku-4.5"  },
   "agent.intake":    { provider: "openrouter", modelId: "anthropic/claude-haiku-4.5"  },
   "embed":           { provider: "local-hash", modelId: "local-hash-256"               },
-  "image.generate":  { provider: "not-implemented", modelId: "not-implemented"         },
+  "image.generate":  { provider: "openai",       modelId: "gpt-image-1"               },
 };
 
 export interface RouteRequest {

@@ -6,6 +6,14 @@ import type { ChatMessage, ChatRequest, ChatToolDefinition } from "../lib/provid
 import { logUsage } from "../lib/usage";
 import { computeCostUsd } from "../lib/pricing";
 import { logger } from "../lib/logger";
+import {
+  checkInput,
+  checkOutput,
+  withSafetyPreamble,
+  checkRate,
+  maybeFlagUser,
+  refusalMessage,
+} from "../lib/safety";
 
 const router: IRouter = Router();
 
@@ -48,10 +56,11 @@ const ChatBody = z
     taskType: z.enum(TASK_TYPES as [TaskType, ...TaskType[]]).optional(),
     userId: z.string().uuid(),
     courseId: z.string().uuid().optional(),
-    // Either pass a full messages[] array, OR pass system/user shorthand.
     messages: z.array(MessageSchema).optional(),
     system: z.string().optional(),
     user: z.string().optional(),
+    /** Extracted text from uploaded source documents — also scanned for injection. */
+    sourceTexts: z.array(z.string()).optional(),
     maxTokens: z.number().int().positive().max(32_000).optional(),
     temperature: z.number().min(0).max(2).optional(),
     tools: z.array(ToolDefSchema).optional(),
@@ -69,18 +78,31 @@ const ChatBody = z
 
 type ChatBodyT = z.infer<typeof ChatBody>;
 
+/**
+ * Build the wire-message list and inject the SAFETY_PREAMBLE into the
+ * system message. If the caller supplied no system message, we synthesise
+ * one containing only the preamble. The preamble is idempotent so this
+ * is safe even if the caller already pre-wrapped their prompt.
+ */
 function buildMessages(body: ChatBodyT): ChatMessage[] {
   if (body.messages && body.messages.length > 0) {
-    return body.messages.map((m) => ({
+    const out: ChatMessage[] = body.messages.map((m) => ({
       role: m.role,
       content: m.content,
       toolCallId: m.toolCallId,
       name: m.name,
       toolCalls: m.toolCalls,
     }));
+    const sysIdx = out.findIndex((m) => m.role === "system");
+    if (sysIdx >= 0) {
+      out[sysIdx] = { ...out[sysIdx], content: withSafetyPreamble(out[sysIdx].content) };
+    } else {
+      out.unshift({ role: "system", content: withSafetyPreamble("") });
+    }
+    return out;
   }
   const out: ChatMessage[] = [];
-  if (body.system) out.push({ role: "system", content: body.system });
+  out.push({ role: "system", content: withSafetyPreamble(body.system) });
   if (body.user) out.push({ role: "user", content: body.user });
   return out;
 }
@@ -88,27 +110,39 @@ function buildMessages(body: ChatBodyT): ChatMessage[] {
 function estimateTokens(text: string): number {
   return Math.max(1, Math.ceil(text.length / 4));
 }
-
 function totalCharsIn(messages: ChatMessage[]): number {
   return messages.reduce((acc, m) => acc + (m.content?.length ?? 0), 0);
 }
-
-/**
- * Estimate input tokens directly from the concatenated message char count.
- * Avoids the trap of stringifying the count itself before estimating, which
- * would massively undercount real prompts (a 4000-char prompt would otherwise
- * be reported as ~1 token instead of ~1000).
- */
 function estimateInputTokens(messages: ChatMessage[]): number {
   return Math.max(1, Math.ceil(totalCharsIn(messages) / 4));
 }
 
-/**
- * Task types /v1/chat refuses to handle: they belong on dedicated endpoints
- * and accepting them here would waste a routing call and return a confusing
- * 502 from the chat provider lookup.
- */
-const NON_CHAT_TASKS: ReadonlySet<TaskType> = new Set(["embed", "image.generate"]);
+/** Concatenated user-role content, used for safety scanning. */
+function userTextOf(messages: ChatMessage[]): string {
+  return messages
+    .filter((m) => m.role === "user")
+    .map((m) => m.content)
+    .join("\n");
+}
+
+const NON_CHAT_TASKS: ReadonlySet<TaskType> = new Set(["embed"]);
+
+/** Build the structured refusal payload returned to callers. */
+function refusalEnvelope(reason: string, userMessage: string) {
+  return {
+    blocked: true,
+    reason,
+    userMessage,
+    text: userMessage,
+    toolCalls: [],
+    finishReason: "blocked",
+    decision: null,
+    inputTokens: 0,
+    outputTokens: 0,
+    costUsd: 0,
+    latencyMs: 0,
+  };
+}
 
 /** POST /v1/chat — non-streaming chat completion. */
 router.post("/v1/chat", async (req: Request, res: Response) => {
@@ -119,21 +153,68 @@ router.post("/v1/chat", async (req: Request, res: Response) => {
   }
   const body = parsed.data;
   if (body.taskType && NON_CHAT_TASKS.has(body.taskType)) {
-    if (body.taskType === "embed") {
-      res.status(400).json({
-        error: "wrong_endpoint",
-        message: "Use POST /v1/embed for embedding tasks.",
-      });
-    } else {
-      res.status(501).json({
-        error: "not_implemented",
-        message: "image.generate is not implemented in Agent X yet.",
-      });
-    }
+    res.status(400).json({
+      error: "wrong_endpoint",
+      message: "Use POST /v1/embed for embedding tasks.",
+    });
     return;
   }
+  if (body.taskType === "image.generate") {
+    res.status(400).json({
+      error: "wrong_endpoint",
+      message: "Use POST /v1/images/generate for image tasks.",
+    });
+    return;
+  }
+
+  // Per-user/IP rate limit. Returns a structured 429 — different from a
+  // safety refusal because it doesn't represent a content decision.
+  const rl = checkRate({
+    route: "chat",
+    userId: body.userId,
+    ip: (req.ip ?? req.socket?.remoteAddress) || null,
+  });
+  if (!rl.ok) {
+    res.status(429).json({
+      blocked: true,
+      reason: "rate_limited",
+      userMessage: refusalMessage("rate_limited"),
+      scope: rl.scope,
+    });
+    return;
+  }
+
   const messages = buildMessages(body);
   const promptForRouting = messages.map((m) => m.content).join("\n").slice(0, 4000);
+
+  // Pre-call safety check on user-role content + uploaded source texts.
+  const userText = userTextOf(messages);
+  const inputDecision = await checkInput({
+    userText,
+    sourceTexts: body.sourceTexts,
+  });
+  if (inputDecision.blocked) {
+    const decision = await route({
+      taskType: body.taskType,
+      prompt: promptForRouting,
+      modelOverride: body.modelOverride,
+    });
+    await logUsage({
+      userId: body.userId,
+      courseId: body.courseId,
+      taskType: decision.taskType,
+      decision,
+      inputTokens: 0,
+      outputTokens: 0,
+      costUsd: 0,
+      latencyMs: 0,
+      status: "blocked_input",
+      errorCode: `${inputDecision.reason}:${inputDecision.detail ?? ""}`.slice(0, 200),
+    });
+    void maybeFlagUser({ userId: body.userId, reason: inputDecision.reason ?? "blocked_input" });
+    res.json({ ...refusalEnvelope(inputDecision.reason ?? "unsafe_input", inputDecision.userMessage ?? ""), decision });
+    return;
+  }
 
   const decision = await route({
     taskType: body.taskType,
@@ -154,11 +235,32 @@ router.post("/v1/chat", async (req: Request, res: Response) => {
     };
     const result = await provider.chat(chatReq);
     const latencyMs = Date.now() - started;
-    const status: "ok" | "ok_estimated_tokens" =
-      result.inputTokens != null && result.outputTokens != null ? "ok" : "ok_estimated_tokens";
     const inTok = result.inputTokens ?? estimateInputTokens(messages);
     const outTok = result.outputTokens ?? estimateTokens(result.text);
     const costUsd = computeCostUsd(decision.modelId, inTok, outTok);
+
+    // Post-call output moderation + system-prompt-leak check.
+    const outputDecision = await checkOutput({ text: result.text });
+    if (outputDecision.blocked) {
+      await logUsage({
+        userId: body.userId,
+        courseId: body.courseId,
+        taskType: decision.taskType,
+        decision,
+        inputTokens: inTok,
+        outputTokens: outTok,
+        costUsd,
+        latencyMs,
+        status: "blocked_output",
+        errorCode: `${outputDecision.reason}:${outputDecision.detail ?? ""}`.slice(0, 200),
+      });
+      void maybeFlagUser({ userId: body.userId, reason: outputDecision.reason ?? "blocked_output" });
+      res.json({ ...refusalEnvelope(outputDecision.reason ?? "unsafe_output", outputDecision.userMessage ?? ""), decision, inputTokens: inTok, outputTokens: outTok, costUsd, latencyMs });
+      return;
+    }
+
+    const status: "ok" | "ok_estimated_tokens" =
+      result.inputTokens != null && result.outputTokens != null ? "ok" : "ok_estimated_tokens";
     await logUsage({
       userId: body.userId,
       courseId: body.courseId,
@@ -171,6 +273,9 @@ router.post("/v1/chat", async (req: Request, res: Response) => {
       status,
     });
     res.json({
+      blocked: false,
+      reason: null,
+      userMessage: null,
       text: result.text,
       toolCalls: result.toolCalls,
       finishReason: result.finishReason ?? null,
@@ -201,7 +306,7 @@ router.post("/v1/chat", async (req: Request, res: Response) => {
   }
 });
 
-/** POST /v1/chat/stream — SSE streaming chat completion. */
+/** POST /v1/chat/stream — SSE streaming chat completion. Same safety flow. */
 router.post("/v1/chat/stream", async (req: Request, res: Response) => {
   const parsed = ChatBody.safeParse(req.body);
   if (!parsed.success) {
@@ -210,27 +315,38 @@ router.post("/v1/chat/stream", async (req: Request, res: Response) => {
   }
   const body = parsed.data;
   if (body.taskType && NON_CHAT_TASKS.has(body.taskType)) {
-    if (body.taskType === "embed") {
-      res.status(400).json({
-        error: "wrong_endpoint",
-        message: "Use POST /v1/embed for embedding tasks.",
-      });
-    } else {
-      res.status(501).json({
-        error: "not_implemented",
-        message: "image.generate is not implemented in Agent X yet.",
-      });
-    }
+    res.status(400).json({
+      error: "wrong_endpoint",
+      message: "Use POST /v1/embed for embedding tasks.",
+    });
     return;
   }
+  if (body.taskType === "image.generate") {
+    res.status(400).json({
+      error: "wrong_endpoint",
+      message: "Use POST /v1/images/generate for image tasks.",
+    });
+    return;
+  }
+  const rl = checkRate({
+    route: "chat",
+    userId: body.userId,
+    ip: (req.ip ?? req.socket?.remoteAddress) || null,
+  });
+  if (!rl.ok) {
+    res.status(429).json({
+      blocked: true,
+      reason: "rate_limited",
+      userMessage: refusalMessage("rate_limited"),
+    });
+    return;
+  }
+
   const messages = buildMessages(body);
   const promptForRouting = messages.map((m) => m.content).join("\n").slice(0, 4000);
 
-  const decision = await route({
-    taskType: body.taskType,
-    prompt: promptForRouting,
-    modelOverride: body.modelOverride,
-  });
+  const userText = userTextOf(messages);
+  const inputDecision = await checkInput({ userText, sourceTexts: body.sourceTexts });
 
   res.setHeader("Content-Type", "text/event-stream");
   res.setHeader("Cache-Control", "no-cache, no-transform");
@@ -243,6 +359,36 @@ router.post("/v1/chat/stream", async (req: Request, res: Response) => {
     res.write(`data: ${JSON.stringify(data)}\n\n`);
   };
 
+  if (inputDecision.blocked) {
+    const decision = await route({
+      taskType: body.taskType,
+      prompt: promptForRouting,
+      modelOverride: body.modelOverride,
+    });
+    await logUsage({
+      userId: body.userId,
+      courseId: body.courseId,
+      taskType: decision.taskType,
+      decision,
+      inputTokens: 0,
+      outputTokens: 0,
+      costUsd: 0,
+      latencyMs: 0,
+      status: "blocked_input",
+      errorCode: `${inputDecision.reason}:${inputDecision.detail ?? ""}`.slice(0, 200),
+    });
+    void maybeFlagUser({ userId: body.userId, reason: inputDecision.reason ?? "blocked_input" });
+    send("blocked", { reason: inputDecision.reason, userMessage: inputDecision.userMessage });
+    send("done", { ...refusalEnvelope(inputDecision.reason ?? "unsafe_input", inputDecision.userMessage ?? ""), decision });
+    res.end();
+    return;
+  }
+
+  const decision = await route({
+    taskType: body.taskType,
+    prompt: promptForRouting,
+    modelOverride: body.modelOverride,
+  });
   send("decision", { decision });
 
   const started = Date.now();
@@ -276,11 +422,33 @@ router.post("/v1/chat/stream", async (req: Request, res: Response) => {
         inputTokens = ev.response.inputTokens;
         outputTokens = ev.response.outputTokens;
         const latencyMs = Date.now() - started;
-        const status: "ok" | "ok_estimated_tokens" =
-          inputTokens != null && outputTokens != null ? "ok" : "ok_estimated_tokens";
         const inTok = inputTokens ?? estimateInputTokens(messages);
         const outTok = outputTokens ?? estimateTokens(ev.response.text || textOut);
         const costUsd = computeCostUsd(decision.modelId, inTok, outTok);
+
+        const finalText = ev.response.text || textOut;
+        const outputDecision = await checkOutput({ text: finalText });
+        if (outputDecision.blocked) {
+          await logUsage({
+            userId: body.userId,
+            courseId: body.courseId,
+            taskType: decision.taskType,
+            decision,
+            inputTokens: inTok,
+            outputTokens: outTok,
+            costUsd,
+            latencyMs,
+            status: "blocked_output",
+            errorCode: `${outputDecision.reason}:${outputDecision.detail ?? ""}`.slice(0, 200),
+          });
+          void maybeFlagUser({ userId: body.userId, reason: outputDecision.reason ?? "blocked_output" });
+          send("blocked", { reason: outputDecision.reason, userMessage: outputDecision.userMessage });
+          send("done", { ...refusalEnvelope(outputDecision.reason ?? "unsafe_output", outputDecision.userMessage ?? ""), decision, inputTokens: inTok, outputTokens: outTok, costUsd, latencyMs });
+          break;
+        }
+
+        const status: "ok" | "ok_estimated_tokens" =
+          inputTokens != null && outputTokens != null ? "ok" : "ok_estimated_tokens";
         await logUsage({
           userId: body.userId,
           courseId: body.courseId,
@@ -293,7 +461,10 @@ router.post("/v1/chat/stream", async (req: Request, res: Response) => {
           status,
         });
         send("done", {
-          text: ev.response.text || textOut,
+          blocked: false,
+          reason: null,
+          userMessage: null,
+          text: finalText,
           toolCalls: ev.response.toolCalls,
           finishReason: ev.response.finishReason ?? null,
           decision,

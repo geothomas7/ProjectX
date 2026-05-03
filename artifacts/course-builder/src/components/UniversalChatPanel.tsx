@@ -54,6 +54,11 @@ function metaString(meta: unknown, key: string): string | undefined {
   return typeof v === "string" ? v : undefined;
 }
 
+function metaBool(meta: unknown, key: string): boolean {
+  if (!meta || typeof meta !== "object") return false;
+  return (meta as Record<string, unknown>)[key] === true;
+}
+
 export function UniversalChatPanel({
   courseId,
   surface,
@@ -146,20 +151,30 @@ export function UniversalChatPanel({
               idx === messages.length - 1;
             const intent = m.intent ?? null;
             const action = metaString(m.resultMetadata, "action");
+            const isBlocked = metaBool(m.resultMetadata, "blocked");
+            const reason = metaString(m.resultMetadata, "reason");
             return (
               <div key={m.id} className={`flex flex-col gap-1.5 ${m.role === "user" ? "items-end" : "items-start"}`}>
                 <div
                   className={`rounded-lg px-3 py-2 max-w-[85%] text-sm whitespace-pre-wrap ${
                     m.role === "user"
                       ? "bg-primary text-primary-foreground"
-                      : m.kind === "clarifying_question"
-                        ? "bg-amber-100 border border-amber-300"
-                        : "bg-muted"
+                      : isBlocked
+                        ? "bg-amber-50 border border-amber-300 text-amber-900"
+                        : m.kind === "clarifying_question"
+                          ? "bg-amber-100 border border-amber-300"
+                          : "bg-muted"
                   }`}
+                  data-testid={isBlocked ? `chat-refusal-${m.id}` : undefined}
                 >
                   {m.content}
                 </div>
-                {m.role !== "user" && action && (
+                {m.role !== "user" && isBlocked && (
+                  <div className="text-[10px] uppercase tracking-wide text-amber-700 px-1" data-testid={`chat-refusal-reason-${m.id}`}>
+                    safety · {(reason ?? "blocked").replace(/_/g, " ")}
+                  </div>
+                )}
+                {m.role !== "user" && !isBlocked && action && (
                   <div className="text-[10px] uppercase tracking-wide text-muted-foreground px-1" data-testid={`chat-action-${m.id}`}>
                     {action.replace(/_/g, " ")}
                     {intent ? ` · ${intent.replace(/_/g, " ")}` : ""}
