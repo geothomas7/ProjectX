@@ -10,6 +10,7 @@ import { runAgentTurn, snapshotIfMutating } from "../../lib/agent/proxy";
 import { generateIntakeQuestionnaire, type IntakeQuestionnaire, type IntakeQuestion } from "../../lib/intakeClient";
 import { ObjectStorageService, ObjectNotFoundError } from "../../lib/objectStorage";
 import { extractIntakeFilesFromAnswers, renderExtractedFilesForPrompt, type ExtractedFile } from "../../lib/intakeFileText";
+import { registerIntakeUpload, claimIntakeUpload, UploadClaimError } from "../../lib/intakeUploadRegistry";
 import { setObjectAclPolicy } from "../../lib/objectAcl";
 import {
   enforceAiQuota,
@@ -475,6 +476,10 @@ router.post("/courses/:id/intake/uploads/url", requireAuth, async (req, res): Pr
     }
     const objectId = `uploads/${m[1]}`;
     const src = `/api/objects/${objectId}`;
+    // Task #79 — bind this signed URL to the requesting user + course so
+    // a different user (or even the same user against a different course)
+    // can't race to /finalize first and steal ownership of the upload.
+    registerIntakeUpload(objectId, userId, id);
     res.json({ uploadURL, src });
   } catch (err) {
     req.log?.error?.({ err }, "intake upload-url failed");
@@ -504,6 +509,19 @@ router.post("/courses/:id/intake/uploads/finalize", requireAuth, async (req, res
   if (!INTAKE_OBJECT_ID_RE.test(objectId) || objectId.includes("..")) {
     res.status(400).json({ error: "Invalid src" });
     return;
+  }
+  // Task #79 — verify this objectId was signed for *this* user and *this*
+  // course. Reject with 403 on any mismatch so a leaked signed URL can't
+  // be hijacked. Single-use: claim consumes the registry entry.
+  try {
+    claimIntakeUpload(objectId, userId, id);
+  } catch (err) {
+    if (err instanceof UploadClaimError) {
+      req.log?.warn?.({ objectId, userId, courseId: id, code: err.code }, "intake upload claim rejected");
+      res.status(403).json({ error: "Upload not authorized for this user/course" });
+      return;
+    }
+    throw err;
   }
   try {
     const file = await intakeStorage.getObjectEntityFile(`/objects/${objectId}`);
