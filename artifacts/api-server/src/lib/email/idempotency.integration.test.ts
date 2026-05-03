@@ -1,4 +1,4 @@
-import { describe, expect, test } from "vitest";
+import { describe, expect, test, vi } from "vitest";
 import { sql } from "drizzle-orm";
 
 /**
@@ -43,6 +43,7 @@ describe.skipIf(!hasDb)("email idempotency (DB-backed, Task #59)", () => {
       `);
       expect(all.rows[0]?.count).toBe(1);
     } finally {
+      vi.restoreAllMocks();
       try {
         const { db } = await import("@workspace/db");
         await db.execute(sql`DELETE FROM email_log WHERE idempotency_key = ${key}`);

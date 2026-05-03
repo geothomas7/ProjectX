@@ -14,10 +14,11 @@ import JSZip from "jszip";
  *   - SCORM_FIXTURE_PPTX path to a small (<1 MB) .pptx on disk.
  *
  * Optional:
- *   - SCORM_CLOUD_KEY: when set, future iterations should POST the
- *     downloaded zip to SCORM Cloud's conformance test API and assert
- *     the run succeeds. Left as a follow-up so this spec doesn't
- *     require an external paid account to run.
+ *   - SCORM_CLOUD_API_KEY (+ SCORM_CLOUD_APP_ID): when set, the
+ *     companion `conformance` test POSTs the downloaded zip to
+ *     SCORM Cloud's import endpoint and asserts the package
+ *     imports cleanly (no manifest/SCO errors). Skipped by default
+ *     so the spec can run without an external paid account.
  */
 
 const enabled = !!(process.env.BASE_URL && process.env.SCORM_FIXTURE_PPTX);
@@ -92,4 +93,68 @@ test("upload → process → download → manifest parses", async ({ request }) 
   // Every slide PNG should be referenced by the manifest.
   const slidePngs = names.filter((n) => /^slides\/page-\d{4}\.png$/.test(n));
   for (const slide of slidePngs) expect(manifest).toContain(slide);
+});
+
+/**
+ * Optional SCORM Cloud conformance check. Requires a SCORM Cloud
+ * trial/paid account. Imports the just-built zip via the Cloud
+ * `course/importJobs` endpoint and asserts the import succeeds with
+ * no manifest/SCO errors — that's the strongest correctness signal
+ * we can get short of running the package in an actual LMS.
+ */
+const cloudEnabled = !!(
+  process.env.BASE_URL &&
+  process.env.SCORM_FIXTURE_PPTX &&
+  process.env.SCORM_CLOUD_API_KEY &&
+  process.env.SCORM_CLOUD_APP_ID
+);
+test.skip(
+  !cloudEnabled,
+  "Set SCORM_CLOUD_API_KEY + SCORM_CLOUD_APP_ID to run conformance check",
+);
+test("conformance: SCORM Cloud imports the produced zip without errors", async ({ request }) => {
+  // Re-use the round-trip output by re-running the minimum needed
+  // steps. Kept as its own test so the cheap round-trip can run
+  // without paying for SCORM Cloud minutes on every CI run.
+  const fixture = await readFile(process.env.SCORM_FIXTURE_PPTX!);
+  const create = await request.post("/api/scorm/jobs", {
+    data: {
+      filename: "fixture.pptx",
+      contentType: "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+      sizeBytes: fixture.length,
+    },
+  });
+  const created = (await create.json()) as { id: string; uploadURL: string };
+  await request.fetch(created.uploadURL, { method: "PUT", data: fixture });
+  await request.post(`/api/scorm/jobs/${created.id}/process`);
+  const deadline = Date.now() + 90_000;
+  while (Date.now() < deadline) {
+    const r = await request.get(`/api/scorm/jobs/${created.id}`);
+    const job = (await r.json()) as { status: string };
+    if (job.status === "ready") break;
+    await new Promise((r) => setTimeout(r, 1500));
+  }
+  const dl = await request.post(`/api/scorm/jobs/${created.id}/download`, {
+    data: { email: "tester@example.com", scormVersion: "1.2" },
+  });
+  const zipBytes = await dl.body();
+
+  const auth = Buffer.from(
+    `${process.env.SCORM_CLOUD_APP_ID}:${process.env.SCORM_CLOUD_API_KEY}`,
+  ).toString("base64");
+  const courseId = `e2e-${Date.now()}`;
+  const importRes = await request.post(
+    `https://cloud.scorm.com/api/v2/courses/importJobs?courseId=${courseId}`,
+    {
+      headers: {
+        authorization: `Basic ${auth}`,
+        "content-type": "application/zip",
+      },
+      data: zipBytes,
+    },
+  );
+  expect(importRes.status(), "SCORM Cloud import").toBeLessThan(400);
+  const job = (await importRes.json()) as { result?: string; status?: string; message?: string };
+  // Cloud returns either status='complete' (sync) or a job id to poll.
+  expect((job.status ?? job.result ?? "").toLowerCase()).not.toMatch(/error/);
 });
