@@ -95,8 +95,34 @@ test("upload → process → download → manifest parses", async ({ playwright 
   expect(names.some((n) => /^slides\/page-\d{4}\.png$/.test(n))).toBe(true);
 
   const manifest = await zip.file("imsmanifest.xml")!.async("string");
-  // Schema location must reference SCORM 1.2 since that's what we asked for.
-  expect(manifest).toContain("1.2");
+  // ── SCORM 1.2 manifest contract ────────────────────────────────
+  // We assert the structural pieces the SCORM 1.2 ADL schema
+  // (imscp_rootv1p1p2 + adlcp_rootv1p2) requires, in lieu of a
+  // full XSD validation (no XSD validator in the test runtime).
+  // If any of these break, an LMS import will fail.
+  expect(manifest, "xml prolog").toMatch(/^<\?xml\s+version="1\.0"/);
+  expect(manifest, "<manifest> root").toMatch(/<manifest\b[^>]*\bidentifier="/);
+  expect(manifest, "imscp_rootv1p1p2 namespace").toContain(
+    "http://www.imsproject.org/xsd/imscp_rootv1p1p2",
+  );
+  expect(manifest, "adlcp_rootv1p2 namespace").toContain(
+    "http://www.adlnet.org/xsd/adlcp_rootv1p2",
+  );
+  expect(manifest, "schema = ADL SCORM").toMatch(
+    /<schema>\s*ADL\s+SCORM\s*<\/schema>/,
+  );
+  expect(manifest, "schemaversion = 1.2").toMatch(
+    /<schemaversion>\s*1\.2\s*<\/schemaversion>/,
+  );
+  expect(manifest, "<organizations> with default").toMatch(
+    /<organizations\b[^>]*\bdefault="/,
+  );
+  expect(manifest, "at least one <organization>").toMatch(/<organization\b/);
+  expect(manifest, "<resources> block").toMatch(/<resources\b/);
+  expect(
+    manifest,
+    "SCO resource type",
+  ).toMatch(/<resource\b[^>]*\btype="webcontent"[^>]*\badlcp:scormtype="sco"/);
   // Every slide PNG should be referenced by the manifest.
   const slidePngs = names.filter((n) => /^slides\/page-\d{4}\.png$/.test(n));
   for (const slide of slidePngs) expect(manifest).toContain(slide);

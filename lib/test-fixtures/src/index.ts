@@ -22,4 +22,7 @@
 
 export { withTestDb, hasTestDb } from "./db";
 export { makeUser, makeAdmin, makeOperator, makeSuspended } from "./users";
+export type { UserFixture } from "./users";
 export { makeCourse, makeModule, makePage, makeBlock } from "./courses";
+export { DEMO_USERS, seedDemoUsers } from "./demoUsers";
+export type { DemoUserKey } from "./demoUsers";
