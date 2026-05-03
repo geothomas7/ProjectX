@@ -9,9 +9,11 @@ This monorepo runs three layers of tests:
 | Accessibility | axe + Playwright | `artifacts/course-builder/scripts/a11y.mjs` | `pnpm test:a11y` |
 
 CI (`.github/workflows/test.yml`) runs the unit and e2e layers on every
-push and PR. The accessibility audit needs Clerk dev keys plus a running
-course-builder server, so today it runs on demand via `pnpm test:a11y`
-and is not yet wired into the CI workflow.
+push and PR, plus a sibling `a11y` job that boots the course-builder
+dev server and runs the axe audit. The a11y job is opt-in — it only
+runs when `secrets.A11Y_ENABLED == '1'` because Clerk dev keys are
+required and forked-PR builds don't have access to repo secrets.
+Locally, run it on demand with `pnpm test:a11y`.
 
 ---
 
@@ -178,6 +180,18 @@ message — never fail loudly when an optional integration is missing.
 
 `.github/workflows/test.yml` runs `pnpm install`, `pnpm test`, and
 `pnpm test:e2e` on Node 22. Playwright HTML reports upload as
-build artifacts on failure for inspection. Set the optional secrets
-(`E2E_BASE_URL`, `E2E_API_BASE_URL`, etc.) in the repo settings to
-flip the gated specs from "skipped" to "actually running".
+build artifacts on failure for inspection. The sibling `a11y` job
+runs when `secrets.A11Y_ENABLED == '1'`.
+
+To flip gated specs from "skipped" to "actually running", set the
+matching secrets in repo settings:
+
+| Secret | Activates |
+|---|---|
+| `E2E_BASE_URL` | course-builder smoke + onboarding/editor/publish/agent-chat |
+| `E2E_API_BASE_URL` | scorm-converter round-trip + cross-artifact API checks |
+| `CLERK_TESTING_TOKEN` | every spec that needs an authenticated browser |
+| `ANTHROPIC_API_KEY` | the agent-chat spec (LLM round-trip) |
+| `SCORM_FIXTURE_PPTX` | the SCORM round-trip spec |
+| `AGENT_X_BASE_URL` | the agent-x `/v1/routing` health spec |
+| `A11Y_ENABLED` + `VITE_CLERK_PUBLISHABLE_KEY` + `CLERK_SECRET_KEY` | the a11y job |

@@ -40,6 +40,10 @@ jobs:
           # CI when you want the specs to actually run.
           BASE_URL: ${{ secrets.E2E_BASE_URL }}
           API_BASE_URL: ${{ secrets.E2E_API_BASE_URL }}
+          AGENT_X_BASE_URL: ${{ secrets.AGENT_X_BASE_URL }}
+          CLERK_TESTING_TOKEN: ${{ secrets.CLERK_TESTING_TOKEN }}
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          SCORM_FIXTURE_PPTX: ${{ secrets.SCORM_FIXTURE_PPTX }}
 
       - if: failure()
         uses: actions/upload-artifact@v4
@@ -54,12 +58,16 @@ jobs:
     # the secrets are present (PR from a fork won't have them, and
     # that's expected). Wired as a sibling job rather than a step in
     # `test` so a missing-secret skip doesn't take down unit/e2e.
+    #
+    # Gating: reference the secret directly in `if:`. We can't use
+    # `env.*` in a job-level `if` because job env hasn't been
+    # evaluated yet at gating time — the previous attempt was a
+    # silent always-skip.
     runs-on: ubuntu-latest
     timeout-minutes: 10
     needs: test
-    if: ${{ env.RUN_A11Y == '1' }}
+    if: ${{ secrets.A11Y_ENABLED == '1' }}
     env:
-      RUN_A11Y: ${{ secrets.A11Y_ENABLED }}
       VITE_CLERK_PUBLISHABLE_KEY: ${{ secrets.VITE_CLERK_PUBLISHABLE_KEY }}
       CLERK_SECRET_KEY: ${{ secrets.CLERK_SECRET_KEY }}
     steps:
