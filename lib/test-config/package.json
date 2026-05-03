@@ -1,0 +1,12 @@
+{
+  "name": "@workspace/test-config",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./vitest.preset": "./src/vitest.preset.ts"
+  },
+  "dependencies": {
+    "vitest": "^2.1.9"
+  }
+}
