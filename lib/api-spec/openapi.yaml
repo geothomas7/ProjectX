@@ -88,7 +88,13 @@ paths:
     post:
       operationId: planCourse
       tags: [courses]
-      summary: Create course plan using AI
+      summary: Start a course (creates the course in awaiting_intake and returns an intake questionnaire)
+      description: |
+        Task #73 — instead of running the full plan, this creates the course
+        in `awaiting_intake` and returns a structured questionnaire generated
+        by the kickoff interviewer (Agent X `agent.intake`). The client then
+        renders the form on `/course/:id/intake` and submits answers to
+        `POST /courses/{id}/intake/submit`, which runs the actual planner.
       requestBody:
         required: true
         content:
@@ -97,11 +103,108 @@ paths:
               $ref: "#/components/schemas/PlanCourseRequest"
       responses:
         "200":
-          description: Course plan created
+          description: Course created and intake questionnaire generated.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/IntakeStarted"
+
+  /courses/{id}/intake:
+    get:
+      operationId: getCourseIntake
+      tags: [courses]
+      summary: Fetch the persisted intake questionnaire for a course.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: The questionnaire, plus any previously-submitted answers.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/IntakeBundle"
+        "404":
+          description: Course or questionnaire not found.
+
+  /courses/{id}/intake/submit:
+    post:
+      operationId: submitCourseIntake
+      tags: [courses]
+      summary: Submit intake answers and run the course planner.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SubmitIntakeRequest"
+      responses:
+        "200":
+          description: Course plan generated.
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/CoursePlan"
+
+  /courses/{id}/intake/uploads/url:
+    post:
+      operationId: createIntakeUploadUrl
+      tags: [courses]
+      summary: Get a signed URL to upload a source document for an intake answer.
+      description: Allows PDF, DOCX and image MIME types. 10 MB max.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/IntakeUploadUrlRequest"
+      responses:
+        "200":
+          description: Signed URL and the read-back src.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/IntakeUploadUrlResponse"
+
+  /courses/{id}/intake/uploads/finalize:
+    post:
+      operationId: finalizeIntakeUpload
+      tags: [courses]
+      summary: Verify a completed intake upload and assign ACL ownership.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/IntakeUploadFinalizeRequest"
+      responses:
+        "200":
+          description: Upload finalised.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/IntakeUploadFinalizeResponse"
 
   /courses/{id}:
     get:
@@ -1101,7 +1204,7 @@ components:
           type: ["string", "null"]
         status:
           type: string
-          enum: [draft, planning, generating, review, published, archived]
+          enum: [draft, awaiting_intake, planning, generating, review, published, archived]
         template:
           type: string
         courseBrief:
@@ -1138,7 +1241,7 @@ components:
           type: ["string", "null"]
         status:
           type: string
-          enum: [draft, planning, generating, review, published, archived]
+          enum: [draft, awaiting_intake, planning, generating, review, published, archived]
         template:
           type: string
         courseBrief:
@@ -1315,6 +1418,113 @@ components:
         updatedAt:
           type: string
       required: [id, pageId, type, content, sortOrder, createdAt, updatedAt]
+
+    IntakeQuestion:
+      type: object
+      properties:
+        id:
+          type: string
+        label:
+          type: string
+        helpText:
+          type: string
+        type:
+          type: string
+          enum: [chip_select, multi_select, free_text, file_upload, link_input]
+        options:
+          type: array
+          items:
+            type: string
+        subjective:
+          type: boolean
+        required:
+          type: boolean
+      required: [id, label, type, subjective, required]
+
+    IntakeQuestionnaire:
+      type: object
+      properties:
+        questions:
+          type: array
+          items:
+            $ref: "#/components/schemas/IntakeQuestion"
+      required: [questions]
+
+    IntakeStarted:
+      type: object
+      properties:
+        courseId:
+          type: string
+        status:
+          type: string
+        questionnaire:
+          $ref: "#/components/schemas/IntakeQuestionnaire"
+      required: [courseId, status, questionnaire]
+
+    IntakeBundle:
+      type: object
+      properties:
+        courseId:
+          type: string
+        status:
+          type: string
+        questionnaire:
+          $ref: "#/components/schemas/IntakeQuestionnaire"
+        answers:
+          type: ["object", "null"]
+          additionalProperties: true
+        submittedAt:
+          type: ["string", "null"]
+      required: [courseId, status, questionnaire]
+
+    SubmitIntakeRequest:
+      type: object
+      properties:
+        answers:
+          type: object
+          additionalProperties: true
+          description: Map of question id → answer. Strings, arrays, or `{decideForMe:true}`.
+      required: [answers]
+
+    IntakeUploadUrlRequest:
+      type: object
+      properties:
+        contentType:
+          type: string
+        size:
+          type: integer
+        name:
+          type: string
+      required: [contentType, size]
+
+    IntakeUploadUrlResponse:
+      type: object
+      properties:
+        uploadURL:
+          type: string
+        src:
+          type: string
+      required: [uploadURL, src]
+
+    IntakeUploadFinalizeRequest:
+      type: object
+      properties:
+        src:
+          type: string
+      required: [src]
+
+    IntakeUploadFinalizeResponse:
+      type: object
+      properties:
+        src:
+          type: string
+        ok:
+          type: boolean
+        size:
+          type: integer
+        contentType:
+          type: string
+      required: [src, ok]
 
     PlanCourseRequest:
       type: object

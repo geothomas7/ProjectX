@@ -52,7 +52,7 @@ export default function Create() {
       { data: { prompt } },
       {
         onSuccess: (data) => {
-          setLocation(`/course/${data.courseId}/plan`);
+          setLocation(`/course/${data.courseId}/intake`);
         },
         onError: (err: unknown) => {
           toast({ title: "Failed to generate plan", description: err instanceof Error ? err.message : "Unknown error", variant: "destructive" });

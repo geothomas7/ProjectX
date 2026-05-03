@@ -7,6 +7,9 @@ import { buildScormPackage } from "../../lib/scorm";
 import { snapshotCourse, restoreCourseSnapshot } from "../../lib/snapshot";
 import { publishGenerationEvent, subscribeToGenerationEvents, requestAbort, shouldAbort, clearAbort, tryAcquireGenerationLock, releaseGenerationLock } from "../../lib/generationEvents";
 import { runAgentTurn, snapshotIfMutating } from "../../lib/agent/proxy";
+import { generateIntakeQuestionnaire, type IntakeQuestionnaire, type IntakeQuestion } from "../../lib/intakeClient";
+import { ObjectStorageService, ObjectNotFoundError } from "../../lib/objectStorage";
+import { setObjectAclPolicy } from "../../lib/objectAcl";
 import {
   enforceAiQuota,
   enforceCourseQuota,
@@ -39,28 +42,197 @@ router.get("/courses", requireAuth, async (req, res): Promise<void> => {
   })));
 });
 
+/**
+ * Task #73 — start the structured intake flow.
+ *
+ * The user submits a single freeform prompt on /create. Instead of jumping
+ * straight to course planning (the old behaviour), we:
+ *   1. Create the course in `awaiting_intake` so the Plan/Generate pages
+ *      know not to show stale content yet.
+ *   2. Call Agent X /v1/agent/intake to design a 6–12 question form.
+ *   3. Persist the questionnaire as a `course_messages` row of kind
+ *      `intake_questionnaire`. The form lives there as the canonical
+ *      source so a refresh on /course/:id/intake just reads it back.
+ *
+ * The course brief is intentionally THIN at this point — only the
+ * freeform prompt — because we don't yet know the answers. The plan
+ * stage runs in POST /courses/:id/intake/submit once the user submits.
+ */
 router.post("/courses", requireAuth, enforceCourseQuota, enforceAiQuota, async (req, res): Promise<void> => {
   const userId = (req as unknown as AuthReq).userId;
   const { prompt } = req.body;
-  if (!prompt) {
+  if (typeof prompt !== "string" || !prompt.trim()) {
     res.status(400).json({ error: "prompt is required" });
+    return;
+  }
+  const trimmed = prompt.trim();
+
+  const [user] = await db.select().from(usersTable).where(eq(usersTable.id, userId));
+
+  const [course] = await db.insert(coursesTable).values({
+    userId,
+    title: titleFromPrompt(trimmed),
+    description: null,
+    status: "awaiting_intake",
+    courseBrief: {
+      prompt: trimmed,
+      branding: user ? { logoUrl: user.logoUrl, primaryColor: user.primaryColor, accentColor: user.accentColor, orgName: user.orgName } : undefined,
+    },
+    template: "professional",
+  }).returning();
+
+  let questionnaire: IntakeQuestionnaire;
+  try {
+    questionnaire = await generateIntakeQuestionnaire({
+      userId,
+      courseId: course.id,
+      prompt: trimmed,
+    });
+  } catch (err) {
+    // Roll the course back so the user can retry without polluting their
+    // course list with an empty draft. We log so ops can spot intake outages.
+    await db.delete(coursesTable).where(eq(coursesTable.id, course.id));
+    req.log?.error?.({ err }, "intake generation failed");
+    res.status(502).json({ error: "Failed to generate intake questionnaire. Please try again." });
+    return;
+  }
+
+  // The questionnaire is the source of truth — store the parsed JSON in
+  // resultMetadata so /intake/submit can re-validate answers against it.
+  // `content` is human-readable for chat-thread display and audit trails.
+  await db.insert(courseMessagesTable).values({
+    courseId: course.id,
+    role: "assistant",
+    content: `Generated kickoff intake (${questionnaire.questions.length} questions).`,
+    kind: "intake_questionnaire",
+    resultMetadata: questionnaire as unknown as Record<string, unknown>,
+  });
+
+  res.json({
+    courseId: course.id,
+    status: "awaiting_intake",
+    questionnaire,
+  });
+});
+
+/**
+ * GET /courses/:id/intake — fetch the persisted questionnaire so a refresh
+ * (or hard navigation) on /course/:id/intake re-renders the same form.
+ * Returns 404 if no intake row exists (e.g. course was created before
+ * Task #73 or already moved past the intake step).
+ */
+router.get("/courses/:id/intake", requireAuth, async (req, res): Promise<void> => {
+  const userId = (req as unknown as AuthReq).userId;
+  const id = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
+  const [course] = await db.select().from(coursesTable).where(and(eq(coursesTable.id, id), eq(coursesTable.userId, userId)));
+  if (!course) {
+    res.status(404).json({ error: "Course not found" });
+    return;
+  }
+  const [row] = await db
+    .select()
+    .from(courseMessagesTable)
+    .where(and(eq(courseMessagesTable.courseId, id), eq(courseMessagesTable.kind, "intake_questionnaire")))
+    .orderBy(desc(courseMessagesTable.createdAt))
+    .limit(1);
+  if (!row || !row.resultMetadata) {
+    res.status(404).json({ error: "No intake questionnaire on this course" });
+    return;
+  }
+  // Pull out any answers that were already submitted, so the form can pre-fill
+  // (and the UI can decide whether to send the user straight to /plan).
+  const [ans] = await db
+    .select()
+    .from(courseMessagesTable)
+    .where(and(eq(courseMessagesTable.courseId, id), eq(courseMessagesTable.kind, "intake_answers")))
+    .orderBy(desc(courseMessagesTable.createdAt))
+    .limit(1);
+
+  res.json({
+    courseId: id,
+    status: course.status,
+    questionnaire: row.resultMetadata,
+    answers: ans?.resultMetadata ?? null,
+    submittedAt: ans?.createdAt ?? null,
+  });
+});
+
+/**
+ * POST /courses/:id/intake/submit — fold the user's answers into the planning
+ * prompt, run course.plan, materialise modules + pages, and flip the course
+ * to `planning`. Response shape mirrors the legacy planCourse response so the
+ * /plan page can keep using the same hooks.
+ */
+router.post("/courses/:id/intake/submit", requireAuth, enforceAiQuota, async (req, res): Promise<void> => {
+  const userId = (req as unknown as AuthReq).userId;
+  const id = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
+  const { answers } = req.body ?? {};
+  if (!answers || typeof answers !== "object") {
+    res.status(400).json({ error: "answers object is required" });
+    return;
+  }
+
+  const [course] = await db.select().from(coursesTable).where(and(eq(coursesTable.id, id), eq(coursesTable.userId, userId)));
+  if (!course) {
+    res.status(404).json({ error: "Course not found" });
+    return;
+  }
+  if (course.status !== "awaiting_intake") {
+    res.status(409).json({ error: `Cannot submit intake for course in status "${course.status}"` });
+    return;
+  }
+
+  const [intakeRow] = await db
+    .select()
+    .from(courseMessagesTable)
+    .where(and(eq(courseMessagesTable.courseId, id), eq(courseMessagesTable.kind, "intake_questionnaire")))
+    .orderBy(desc(courseMessagesTable.createdAt))
+    .limit(1);
+  const questionnaire = intakeRow?.resultMetadata as unknown as IntakeQuestionnaire | undefined;
+  if (!questionnaire?.questions) {
+    res.status(404).json({ error: "No intake questionnaire on this course" });
     return;
   }
 
   const [user] = await db.select().from(usersTable).where(eq(usersTable.id, userId));
-  const planResult = await generateCoursePlan({ prompt, brief: user?.orgName ? { orgName: user.orgName } : undefined, userId });
+  const briefBranding = user
+    ? { logoUrl: user.logoUrl, primaryColor: user.primaryColor, accentColor: user.accentColor, orgName: user.orgName }
+    : undefined;
+
+  const baseBrief = (course.courseBrief as Record<string, unknown>) ?? {};
+  const originalPrompt = (baseBrief.prompt as string) ?? "";
+  const combinedPrompt = buildPlanningPromptFromIntake(originalPrompt, questionnaire.questions, answers as Record<string, unknown>);
+
+  // Persist answers BEFORE the plan call so we can recover from a flaky
+  // model failure: the user can retry without re-typing.
+  await db.insert(courseMessagesTable).values({
+    courseId: id,
+    role: "user",
+    content: "Submitted intake answers.",
+    kind: "intake_answers",
+    // Store JUST the answers map so GET /intake can return it directly
+    // and the client schema (`IntakeBundleAnswers = Record<id, unknown>`)
+    // matches what the server emits. The questionnaire is already on its
+    // own row (kind=intake_questionnaire) — no need to duplicate it.
+    resultMetadata: answers as Record<string, unknown>,
+  });
+
+  const planResult = await generateCoursePlan({
+    prompt: combinedPrompt,
+    brief: user?.orgName ? { orgName: user.orgName } : undefined,
+    userId,
+    courseId: id,
+  });
   await recordAiUsage(userId, "generate");
 
-  // Tagged-union normalisation: both `result` and `clarifying_question`
-  // expose the plan data — the latter as `partial` (best-effort) — so we
-  // can seed the course with structure either way and only set the pending
-  // question when the model actually asked one.
   const plan = planResult.kind === "result" ? planResult.plan : planResult.partial;
   const clarifyingQuestion = planResult.kind === "clarifying_question" ? planResult.question : null;
   const clarifyingOptions = planResult.kind === "clarifying_question" ? planResult.options : null;
 
   const courseBrief = {
-    prompt,
+    ...baseBrief,
+    prompt: originalPrompt,
+    intakeAnswers: answers,
     audienceLevel: plan.inferredAudienceLevel,
     courseLength: plan.inferredCourseLength,
     style: plan.inferredStyle,
@@ -71,26 +243,24 @@ router.post("/courses", requireAuth, enforceCourseQuota, enforceAiQuota, async (
     assessment: plan.assessment,
     recommendedTone: plan.recommendedTone,
     audience: plan.audience,
-    branding: user ? { logoUrl: user.logoUrl, primaryColor: user.primaryColor, accentColor: user.accentColor, orgName: user.orgName } : undefined,
+    branding: briefBranding,
   };
 
-  const [course] = await db.insert(coursesTable).values({
-    userId,
-    title: plan.title,
-    description: plan.description,
-    status: "planning",
-    courseBrief,
-    template: "professional",
-    pendingClarifyingQuestion: clarifyingQuestion,
-    pendingClarifyingOptions: clarifyingOptions,
-  }).returning();
+  await db
+    .update(coursesTable)
+    .set({
+      title: plan.title,
+      description: plan.description,
+      status: "planning",
+      courseBrief,
+      pendingClarifyingQuestion: clarifyingQuestion,
+      pendingClarifyingOptions: clarifyingOptions,
+    })
+    .where(eq(coursesTable.id, id));
 
-  // Seed the chat thread with the clarifying question (with chip options)
-  // so the Plan page renders chips inline with the conversation, not just
-  // in the top banner.
   if (clarifyingQuestion) {
     await db.insert(courseMessagesTable).values({
-      courseId: course.id,
+      courseId: id,
       role: "assistant",
       content: clarifyingQuestion,
       kind: "clarifying_question",
@@ -98,18 +268,15 @@ router.post("/courses", requireAuth, enforceCourseQuota, enforceAiQuota, async (
     });
   }
 
-  const moduleIds: string[] = [];
   for (let i = 0; i < plan.modules.length; i++) {
     const m = plan.modules[i];
     const [mod] = await db.insert(modulesTable).values({
-      courseId: course.id,
+      courseId: id,
       title: m.title,
       objective: m.objective,
       sortOrder: i,
       status: "queued",
     }).returning();
-    moduleIds.push(mod.id);
-
     for (let j = 0; j < m.pages.length; j++) {
       await db.insert(pagesTable).values({
         moduleId: mod.id,
@@ -119,24 +286,24 @@ router.post("/courses", requireAuth, enforceCourseQuota, enforceAiQuota, async (
     }
   }
 
-  const modules = await db.select().from(modulesTable).where(eq(modulesTable.courseId, course.id)).orderBy(asc(modulesTable.sortOrder));
-  const pages = await db.select().from(pagesTable).where(eq(pagesTable.moduleId, modules[0]?.id || "")).orderBy(asc(pagesTable.sortOrder));
+  const modules = await db.select().from(modulesTable).where(eq(modulesTable.courseId, id)).orderBy(asc(modulesTable.sortOrder));
+  const allPages = await Promise.all(
+    modules.map((m) => db.select().from(pagesTable).where(eq(pagesTable.moduleId, m.id)).orderBy(asc(pagesTable.sortOrder))),
+  );
 
-  const allPages = await Promise.all(modules.map(m => db.select().from(pagesTable).where(eq(pagesTable.moduleId, m.id)).orderBy(asc(pagesTable.sortOrder))));
-
-  await snapshotCourse({ courseId: course.id, userId, label: "Initial plan" });
+  await snapshotCourse({ courseId: id, userId, label: "Initial plan" });
 
   res.json({
-    courseId: course.id,
-    title: course.title,
-    description: course.description || "",
+    courseId: id,
+    title: plan.title,
+    description: plan.description || "",
     estimatedDurationMinutes: plan.estimatedDurationMinutes,
     learningOutcomes: plan.learningOutcomes,
     modules: modules.map((m, i) => ({
       id: m.id,
       title: m.title,
       objective: m.objective || "",
-      pages: (allPages[i] || []).map(p => ({ id: p.id, title: p.title, description: "" })),
+      pages: (allPages[i] || []).map((p) => ({ id: p.id, title: p.title, description: "" })),
     })),
     assessment: plan.assessment,
     recommendedTone: plan.recommendedTone,
@@ -147,6 +314,178 @@ router.post("/courses", requireAuth, enforceCourseQuota, enforceAiQuota, async (
     clarifyingOptions,
   });
 });
+
+/**
+ * Build the planner's user message by merging the original freeform prompt
+ * with the intake answers. We render answers as a Markdown-ish block keyed
+ * by the question label so the planner can read it like a brief, not a
+ * JSON dump. Subjective questions answered with "Decide for me" are passed
+ * through as an explicit instruction so the planner knows to choose.
+ */
+function buildPlanningPromptFromIntake(
+  originalPrompt: string,
+  questions: IntakeQuestion[],
+  answers: Record<string, unknown>,
+): string {
+  const lines: string[] = [];
+  lines.push(`Original prompt:\n"${originalPrompt}"`);
+  lines.push("");
+  lines.push("Intake answers (the user filled in a structured questionnaire):");
+  for (const q of questions) {
+    const a = answers[q.id];
+    const rendered = renderAnswer(q, a);
+    if (rendered === null) continue;
+    lines.push(`- ${q.label}\n    ${rendered}`);
+  }
+  lines.push("");
+  lines.push(
+    "Use the original prompt and the intake answers together when drafting the course plan. For any field marked 'Decide for me', make a sensible default based on the audience and topic.",
+  );
+  return lines.join("\n");
+}
+
+function renderAnswer(q: IntakeQuestion, a: unknown): string | null {
+  if (a === undefined || a === null) return q.required ? "(no answer)" : null;
+  if (typeof a === "object" && a !== null && (a as Record<string, unknown>).decideForMe === true) {
+    return "Decide for me";
+  }
+  if (Array.isArray(a)) {
+    if (a.length === 0) return null;
+    if (q.type === "file_upload") {
+      return a
+        .map((f) => {
+          const obj = f as Record<string, unknown>;
+          const name = (obj.name as string) || (obj.src as string) || "file";
+          return `file: ${name}`;
+        })
+        .join("; ");
+    }
+    if (q.type === "link_input") {
+      return a.filter((x) => typeof x === "string" && x.length > 0).join(", ");
+    }
+    return a.map((x) => String(x)).join(", ");
+  }
+  if (typeof a === "string") {
+    const s = a.trim();
+    return s.length === 0 ? (q.required ? "(no answer)" : null) : s;
+  }
+  return JSON.stringify(a);
+}
+
+// =============================================================================
+// Intake file uploads — same signed-URL flow as /uploads/url, but the allow-
+// list extends to PDF/DOCX so users can attach source materials. Kept
+// course-scoped so an admin reviewing access logs can see exactly which
+// course an upload was for.
+// =============================================================================
+
+const INTAKE_UPLOAD_MAX_BYTES = 10 * 1024 * 1024;
+const INTAKE_ALLOWED_MIME = new Set([
+  "application/pdf",
+  "application/msword",
+  "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+  "image/png",
+  "image/jpeg",
+  "image/jpg",
+  "image/webp",
+  "image/gif",
+]);
+const INTAKE_OBJECT_ID_RE = /^[A-Za-z0-9/_-]+$/;
+const intakeStorage = new ObjectStorageService();
+
+router.post("/courses/:id/intake/uploads/url", requireAuth, async (req, res): Promise<void> => {
+  const userId = (req as unknown as AuthReq).userId;
+  const id = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
+  const { contentType, size } = req.body ?? {};
+  if (typeof contentType !== "string" || !INTAKE_ALLOWED_MIME.has(contentType.toLowerCase())) {
+    res.status(400).json({ error: "Unsupported content type. Use PDF, DOCX, PNG, JPEG, WebP or GIF." });
+    return;
+  }
+  if (typeof size !== "number" || size <= 0 || size > INTAKE_UPLOAD_MAX_BYTES) {
+    res.status(400).json({ error: `File size must be between 1 byte and ${INTAKE_UPLOAD_MAX_BYTES} bytes.` });
+    return;
+  }
+  const [course] = await db.select().from(coursesTable).where(and(eq(coursesTable.id, id), eq(coursesTable.userId, userId)));
+  if (!course) {
+    res.status(404).json({ error: "Course not found" });
+    return;
+  }
+  try {
+    const uploadURL = await intakeStorage.getObjectEntityUploadURL();
+    const u = new URL(uploadURL);
+    const m = u.pathname.match(/\/uploads\/([^/]+)$/);
+    if (!m) {
+      res.status(500).json({ error: "Could not derive object id from upload URL" });
+      return;
+    }
+    const objectId = `uploads/${m[1]}`;
+    const src = `/api/objects/${objectId}`;
+    res.json({ uploadURL, src });
+  } catch (err) {
+    req.log?.error?.({ err }, "intake upload-url failed");
+    res.status(500).json({ error: "Failed to generate upload URL" });
+  }
+});
+
+router.post("/courses/:id/intake/uploads/finalize", requireAuth, async (req, res): Promise<void> => {
+  const userId = (req as unknown as AuthReq).userId;
+  const id = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
+  const { src } = req.body ?? {};
+  if (typeof src !== "string") {
+    res.status(400).json({ error: "Invalid src" });
+    return;
+  }
+  const [course] = await db.select().from(coursesTable).where(and(eq(coursesTable.id, id), eq(coursesTable.userId, userId)));
+  if (!course) {
+    res.status(404).json({ error: "Course not found" });
+    return;
+  }
+  const m = src.match(/^\/api\/objects\/(.+)$/);
+  if (!m) {
+    res.status(400).json({ error: "Invalid src" });
+    return;
+  }
+  const objectId = decodeURIComponent(m[1]);
+  if (!INTAKE_OBJECT_ID_RE.test(objectId) || objectId.includes("..")) {
+    res.status(400).json({ error: "Invalid src" });
+    return;
+  }
+  try {
+    const file = await intakeStorage.getObjectEntityFile(`/objects/${objectId}`);
+    const [metadata] = await file.getMetadata();
+    const sizeNum = Number(metadata.size ?? 0);
+    const ct = (metadata.contentType as string | undefined)?.toLowerCase() ?? "";
+    if (sizeNum <= 0 || sizeNum > INTAKE_UPLOAD_MAX_BYTES) {
+      await file.delete().catch(() => {});
+      res.status(400).json({ error: `Uploaded file size ${sizeNum} bytes exceeds limit ${INTAKE_UPLOAD_MAX_BYTES}.` });
+      return;
+    }
+    if (!INTAKE_ALLOWED_MIME.has(ct)) {
+      await file.delete().catch(() => {});
+      res.status(400).json({ error: `Uploaded content-type "${ct}" is not allowed.` });
+      return;
+    }
+    await setObjectAclPolicy(file, { owner: userId, visibility: "private" });
+    res.json({ src, ok: true, size: sizeNum, contentType: ct });
+  } catch (err) {
+    if (err instanceof ObjectNotFoundError) {
+      res.status(404).json({ error: "Upload not found. PUT may have failed." });
+      return;
+    }
+    req.log?.error?.({ err }, "intake upload finalize failed");
+    res.status(500).json({ error: "Failed to finalize upload" });
+  }
+});
+
+function titleFromPrompt(prompt: string): string {
+  // Provisional title shown in the dashboard until the planner names it.
+  // Truncate on a word boundary so the dashboard card looks clean.
+  const flat = prompt.replace(/\s+/g, " ").trim();
+  if (flat.length <= 60) return flat;
+  const cut = flat.slice(0, 60);
+  const lastSpace = cut.lastIndexOf(" ");
+  return (lastSpace > 30 ? cut.slice(0, lastSpace) : cut) + "…";
+}
 
 router.get("/courses/:id", requireAuth, async (req, res): Promise<void> => {
   const userId = (req as unknown as AuthReq).userId;

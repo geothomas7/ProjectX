@@ -142,6 +142,7 @@ export type CourseStatus = (typeof CourseStatus)[keyof typeof CourseStatus];
 
 export const CourseStatus = {
   draft: "draft",
+  awaiting_intake: "awaiting_intake",
   planning: "planning",
   generating: "generating",
   review: "review",
@@ -185,6 +186,7 @@ export type CourseWithModulesStatus =
 
 export const CourseWithModulesStatus = {
   draft: "draft",
+  awaiting_intake: "awaiting_intake",
   planning: "planning",
   generating: "generating",
   review: "review",
@@ -343,6 +345,84 @@ export interface Block {
   sortOrder: number;
   createdAt: string;
   updatedAt: string;
+}
+
+export type IntakeQuestionType =
+  (typeof IntakeQuestionType)[keyof typeof IntakeQuestionType];
+
+export const IntakeQuestionType = {
+  chip_select: "chip_select",
+  multi_select: "multi_select",
+  free_text: "free_text",
+  file_upload: "file_upload",
+  link_input: "link_input",
+} as const;
+
+export interface IntakeQuestion {
+  id: string;
+  label: string;
+  helpText?: string;
+  type: IntakeQuestionType;
+  options?: string[];
+  subjective: boolean;
+  required: boolean;
+}
+
+export interface IntakeQuestionnaire {
+  questions: IntakeQuestion[];
+}
+
+export interface IntakeStarted {
+  courseId: string;
+  status: string;
+  questionnaire: IntakeQuestionnaire;
+}
+
+/**
+ * @nullable
+ */
+export type IntakeBundleAnswers = { [key: string]: unknown } | null;
+
+export interface IntakeBundle {
+  courseId: string;
+  status: string;
+  questionnaire: IntakeQuestionnaire;
+  /** @nullable */
+  answers?: IntakeBundleAnswers;
+  /** @nullable */
+  submittedAt?: string | null;
+}
+
+/**
+ * Map of question id → answer. Strings, arrays, or `{decideForMe:true}`.
+ */
+export type SubmitIntakeRequestAnswers = { [key: string]: unknown };
+
+export interface SubmitIntakeRequest {
+  /** Map of question id → answer. Strings, arrays, or `{decideForMe:true}`. */
+  answers: SubmitIntakeRequestAnswers;
+}
+
+export interface IntakeUploadUrlRequest {
+  contentType: string;
+  size: number;
+  name?: string;
+}
+
+export interface IntakeUploadUrlResponse {
+  uploadURL: string;
+  src: string;
+}
+
+export interface IntakeUploadFinalizeRequest {
+  src: string;
+}
+
+export interface IntakeUploadFinalizeResponse {
+  src: string;
+  ok: boolean;
+  size?: number;
+  contentType?: string;
 }
 
 export type PlanCourseRequestAudienceLevel =

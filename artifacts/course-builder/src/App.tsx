@@ -14,6 +14,7 @@ import Login from "@/pages/auth/Login";
 import Signup from "@/pages/auth/Signup";
 import Dashboard from "@/pages/Dashboard";
 import Create from "@/pages/Create";
+import Intake from "@/pages/Intake";
 import Plan from "@/pages/Plan";
 import Generate from "@/pages/Generate";
 import Editor from "@/pages/Editor";
@@ -133,6 +134,9 @@ function Router() {
       </Route>
       <Route path="/create">
         {() => <AuthGuard><Create /></AuthGuard>}
+      </Route>
+      <Route path="/course/:id/intake">
+        {() => <AuthGuard><Intake /></AuthGuard>}
       </Route>
       <Route path="/course/:id/plan">
         {() => <AuthGuard><Plan /></AuthGuard>}

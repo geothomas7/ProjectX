@@ -38,6 +38,12 @@ import type {
   GenerationStatus,
   GetCourseAnalyticsParams,
   HealthStatus,
+  IntakeBundle,
+  IntakeStarted,
+  IntakeUploadFinalizeRequest,
+  IntakeUploadFinalizeResponse,
+  IntakeUploadUrlRequest,
+  IntakeUploadUrlResponse,
   ListCourseVersionsParams,
   Module,
   ModuleWithPages,
@@ -56,6 +62,7 @@ import type {
   RewriteBlockRequest,
   RewriteBlockResult,
   ScormJob,
+  SubmitIntakeRequest,
   TrackEventRequest,
   UpdateBlockRequest,
   UpdateCourseRequest,
@@ -373,7 +380,13 @@ export function useListCourses<
 }
 
 /**
- * @summary Create course plan using AI
+ * Task #73 — instead of running the full plan, this creates the course
+in `awaiting_intake` and returns a structured questionnaire generated
+by the kickoff interviewer (Agent X `agent.intake`). The client then
+renders the form on `/course/:id/intake` and submits answers to
+`POST /courses/{id}/intake/submit`, which runs the actual planner.
+
+ * @summary Start a course (creates the course in awaiting_intake and returns an intake questionnaire)
  */
 export const getPlanCourseUrl = () => {
   return `/api/courses`;
@@ -382,8 +395,8 @@ export const getPlanCourseUrl = () => {
 export const planCourse = async (
   planCourseRequest: PlanCourseRequest,
   options?: RequestInit,
-): Promise<CoursePlan> => {
-  return customFetch<CoursePlan>(getPlanCourseUrl(), {
+): Promise<IntakeStarted> => {
+  return customFetch<IntakeStarted>(getPlanCourseUrl(), {
     ...options,
     method: "POST",
     headers: { "Content-Type": "application/json", ...options?.headers },
@@ -436,7 +449,7 @@ export type PlanCourseMutationBody = BodyType<PlanCourseRequest>;
 export type PlanCourseMutationError = ErrorType<unknown>;
 
 /**
- * @summary Create course plan using AI
+ * @summary Start a course (creates the course in awaiting_intake and returns an intake questionnaire)
  */
 export const usePlanCourse = <
   TError = ErrorType<unknown>,
@@ -456,6 +469,360 @@ export const usePlanCourse = <
   TContext
 > => {
   return useMutation(getPlanCourseMutationOptions(options));
+};
+
+/**
+ * @summary Fetch the persisted intake questionnaire for a course.
+ */
+export const getGetCourseIntakeUrl = (id: string) => {
+  return `/api/courses/${id}/intake`;
+};
+
+export const getCourseIntake = async (
+  id: string,
+  options?: RequestInit,
+): Promise<IntakeBundle> => {
+  return customFetch<IntakeBundle>(getGetCourseIntakeUrl(id), {
+    ...options,
+    method: "GET",
+  });
+};
+
+export const getGetCourseIntakeQueryKey = (id: string) => {
+  return [`/api/courses/${id}/intake`] as const;
+};
+
+export const getGetCourseIntakeQueryOptions = <
+  TData = Awaited<ReturnType<typeof getCourseIntake>>,
+  TError = ErrorType<void>,
+>(
+  id: string,
+  options?: {
+    query?: UseQueryOptions<
+      Awaited<ReturnType<typeof getCourseIntake>>,
+      TError,
+      TData
+    >;
+    request?: SecondParameter<typeof customFetch>;
+  },
+) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey = queryOptions?.queryKey ?? getGetCourseIntakeQueryKey(id);
+
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof getCourseIntake>>> = ({
+    signal,
+  }) => getCourseIntake(id, { signal, ...requestOptions });
+
+  return {
+    queryKey,
+    queryFn,
+    enabled: !!id,
+    ...queryOptions,
+  } as UseQueryOptions<
+    Awaited<ReturnType<typeof getCourseIntake>>,
+    TError,
+    TData
+  > & { queryKey: QueryKey };
+};
+
+export type GetCourseIntakeQueryResult = NonNullable<
+  Awaited<ReturnType<typeof getCourseIntake>>
+>;
+export type GetCourseIntakeQueryError = ErrorType<void>;
+
+/**
+ * @summary Fetch the persisted intake questionnaire for a course.
+ */
+
+export function useGetCourseIntake<
+  TData = Awaited<ReturnType<typeof getCourseIntake>>,
+  TError = ErrorType<void>,
+>(
+  id: string,
+  options?: {
+    query?: UseQueryOptions<
+      Awaited<ReturnType<typeof getCourseIntake>>,
+      TError,
+      TData
+    >;
+    request?: SecondParameter<typeof customFetch>;
+  },
+): UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+  const queryOptions = getGetCourseIntakeQueryOptions(id, options);
+
+  const query = useQuery(queryOptions) as UseQueryResult<TData, TError> & {
+    queryKey: QueryKey;
+  };
+
+  return { ...query, queryKey: queryOptions.queryKey };
+}
+
+/**
+ * @summary Submit intake answers and run the course planner.
+ */
+export const getSubmitCourseIntakeUrl = (id: string) => {
+  return `/api/courses/${id}/intake/submit`;
+};
+
+export const submitCourseIntake = async (
+  id: string,
+  submitIntakeRequest: SubmitIntakeRequest,
+  options?: RequestInit,
+): Promise<CoursePlan> => {
+  return customFetch<CoursePlan>(getSubmitCourseIntakeUrl(id), {
+    ...options,
+    method: "POST",
+    headers: { "Content-Type": "application/json", ...options?.headers },
+    body: JSON.stringify(submitIntakeRequest),
+  });
+};
+
+export const getSubmitCourseIntakeMutationOptions = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof submitCourseIntake>>,
+    TError,
+    { id: string; data: BodyType<SubmitIntakeRequest> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof submitCourseIntake>>,
+  TError,
+  { id: string; data: BodyType<SubmitIntakeRequest> },
+  TContext
+> => {
+  const mutationKey = ["submitCourseIntake"];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof submitCourseIntake>>,
+    { id: string; data: BodyType<SubmitIntakeRequest> }
+  > = (props) => {
+    const { id, data } = props ?? {};
+
+    return submitCourseIntake(id, data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type SubmitCourseIntakeMutationResult = NonNullable<
+  Awaited<ReturnType<typeof submitCourseIntake>>
+>;
+export type SubmitCourseIntakeMutationBody = BodyType<SubmitIntakeRequest>;
+export type SubmitCourseIntakeMutationError = ErrorType<unknown>;
+
+/**
+ * @summary Submit intake answers and run the course planner.
+ */
+export const useSubmitCourseIntake = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof submitCourseIntake>>,
+    TError,
+    { id: string; data: BodyType<SubmitIntakeRequest> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationResult<
+  Awaited<ReturnType<typeof submitCourseIntake>>,
+  TError,
+  { id: string; data: BodyType<SubmitIntakeRequest> },
+  TContext
+> => {
+  return useMutation(getSubmitCourseIntakeMutationOptions(options));
+};
+
+/**
+ * Allows PDF, DOCX and image MIME types. 10 MB max.
+ * @summary Get a signed URL to upload a source document for an intake answer.
+ */
+export const getCreateIntakeUploadUrlUrl = (id: string) => {
+  return `/api/courses/${id}/intake/uploads/url`;
+};
+
+export const createIntakeUploadUrl = async (
+  id: string,
+  intakeUploadUrlRequest: IntakeUploadUrlRequest,
+  options?: RequestInit,
+): Promise<IntakeUploadUrlResponse> => {
+  return customFetch<IntakeUploadUrlResponse>(getCreateIntakeUploadUrlUrl(id), {
+    ...options,
+    method: "POST",
+    headers: { "Content-Type": "application/json", ...options?.headers },
+    body: JSON.stringify(intakeUploadUrlRequest),
+  });
+};
+
+export const getCreateIntakeUploadUrlMutationOptions = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof createIntakeUploadUrl>>,
+    TError,
+    { id: string; data: BodyType<IntakeUploadUrlRequest> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof createIntakeUploadUrl>>,
+  TError,
+  { id: string; data: BodyType<IntakeUploadUrlRequest> },
+  TContext
+> => {
+  const mutationKey = ["createIntakeUploadUrl"];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof createIntakeUploadUrl>>,
+    { id: string; data: BodyType<IntakeUploadUrlRequest> }
+  > = (props) => {
+    const { id, data } = props ?? {};
+
+    return createIntakeUploadUrl(id, data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type CreateIntakeUploadUrlMutationResult = NonNullable<
+  Awaited<ReturnType<typeof createIntakeUploadUrl>>
+>;
+export type CreateIntakeUploadUrlMutationBody =
+  BodyType<IntakeUploadUrlRequest>;
+export type CreateIntakeUploadUrlMutationError = ErrorType<unknown>;
+
+/**
+ * @summary Get a signed URL to upload a source document for an intake answer.
+ */
+export const useCreateIntakeUploadUrl = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof createIntakeUploadUrl>>,
+    TError,
+    { id: string; data: BodyType<IntakeUploadUrlRequest> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationResult<
+  Awaited<ReturnType<typeof createIntakeUploadUrl>>,
+  TError,
+  { id: string; data: BodyType<IntakeUploadUrlRequest> },
+  TContext
+> => {
+  return useMutation(getCreateIntakeUploadUrlMutationOptions(options));
+};
+
+/**
+ * @summary Verify a completed intake upload and assign ACL ownership.
+ */
+export const getFinalizeIntakeUploadUrl = (id: string) => {
+  return `/api/courses/${id}/intake/uploads/finalize`;
+};
+
+export const finalizeIntakeUpload = async (
+  id: string,
+  intakeUploadFinalizeRequest: IntakeUploadFinalizeRequest,
+  options?: RequestInit,
+): Promise<IntakeUploadFinalizeResponse> => {
+  return customFetch<IntakeUploadFinalizeResponse>(
+    getFinalizeIntakeUploadUrl(id),
+    {
+      ...options,
+      method: "POST",
+      headers: { "Content-Type": "application/json", ...options?.headers },
+      body: JSON.stringify(intakeUploadFinalizeRequest),
+    },
+  );
+};
+
+export const getFinalizeIntakeUploadMutationOptions = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof finalizeIntakeUpload>>,
+    TError,
+    { id: string; data: BodyType<IntakeUploadFinalizeRequest> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof finalizeIntakeUpload>>,
+  TError,
+  { id: string; data: BodyType<IntakeUploadFinalizeRequest> },
+  TContext
+> => {
+  const mutationKey = ["finalizeIntakeUpload"];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof finalizeIntakeUpload>>,
+    { id: string; data: BodyType<IntakeUploadFinalizeRequest> }
+  > = (props) => {
+    const { id, data } = props ?? {};
+
+    return finalizeIntakeUpload(id, data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type FinalizeIntakeUploadMutationResult = NonNullable<
+  Awaited<ReturnType<typeof finalizeIntakeUpload>>
+>;
+export type FinalizeIntakeUploadMutationBody =
+  BodyType<IntakeUploadFinalizeRequest>;
+export type FinalizeIntakeUploadMutationError = ErrorType<unknown>;
+
+/**
+ * @summary Verify a completed intake upload and assign ACL ownership.
+ */
+export const useFinalizeIntakeUpload = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof finalizeIntakeUpload>>,
+    TError,
+    { id: string; data: BodyType<IntakeUploadFinalizeRequest> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationResult<
+  Awaited<ReturnType<typeof finalizeIntakeUpload>>,
+  TError,
+  { id: string; data: BodyType<IntakeUploadFinalizeRequest> },
+  TContext
+> => {
+  return useMutation(getFinalizeIntakeUploadMutationOptions(options));
 };
 
 /**

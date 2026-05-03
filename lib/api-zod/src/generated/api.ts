@@ -97,6 +97,7 @@ export const ListCoursesResponseItem = zod.object({
   description: zod.string().nullish(),
   status: zod.enum([
     "draft",
+    "awaiting_intake",
     "planning",
     "generating",
     "review",
@@ -120,7 +121,13 @@ export const ListCoursesResponseItem = zod.object({
 export const ListCoursesResponse = zod.array(ListCoursesResponseItem);
 
 /**
- * @summary Create course plan using AI
+ * Task #73 — instead of running the full plan, this creates the course
+in `awaiting_intake` and returns a structured questionnaire generated
+by the kickoff interviewer (Agent X `agent.intake`). The client then
+renders the form on `/course/:id/intake` and submits answers to
+`POST /courses/{id}/intake/submit`, which runs the actual planner.
+
+ * @summary Start a course (creates the course in awaiting_intake and returns an intake questionnaire)
  */
 export const PlanCourseBody = zod.object({
   prompt: zod.string(),
@@ -129,6 +136,78 @@ export const PlanCourseBody = zod.object({
 });
 
 export const PlanCourseResponse = zod.object({
+  courseId: zod.string(),
+  status: zod.string(),
+  questionnaire: zod.object({
+    questions: zod.array(
+      zod.object({
+        id: zod.string(),
+        label: zod.string(),
+        helpText: zod.string().optional(),
+        type: zod.enum([
+          "chip_select",
+          "multi_select",
+          "free_text",
+          "file_upload",
+          "link_input",
+        ]),
+        options: zod.array(zod.string()).optional(),
+        subjective: zod.boolean(),
+        required: zod.boolean(),
+      }),
+    ),
+  }),
+});
+
+/**
+ * @summary Fetch the persisted intake questionnaire for a course.
+ */
+export const GetCourseIntakeParams = zod.object({
+  id: zod.coerce.string(),
+});
+
+export const GetCourseIntakeResponse = zod.object({
+  courseId: zod.string(),
+  status: zod.string(),
+  questionnaire: zod.object({
+    questions: zod.array(
+      zod.object({
+        id: zod.string(),
+        label: zod.string(),
+        helpText: zod.string().optional(),
+        type: zod.enum([
+          "chip_select",
+          "multi_select",
+          "free_text",
+          "file_upload",
+          "link_input",
+        ]),
+        options: zod.array(zod.string()).optional(),
+        subjective: zod.boolean(),
+        required: zod.boolean(),
+      }),
+    ),
+  }),
+  answers: zod.record(zod.string(), zod.unknown()).nullish(),
+  submittedAt: zod.string().nullish(),
+});
+
+/**
+ * @summary Submit intake answers and run the course planner.
+ */
+export const SubmitCourseIntakeParams = zod.object({
+  id: zod.coerce.string(),
+});
+
+export const SubmitCourseIntakeBody = zod.object({
+  answers: zod
+    .record(zod.string(), zod.unknown())
+    .describe(
+      "Map of question id → answer. Strings, arrays, or `{decideForMe:true}`.",
+    ),
+});
+
+export const SubmitCourseIntakeResponse = zod.object({
   courseId: zod.string(),
   title: zod.string(),
   description: zod.string(),
@@ -153,6 +232,43 @@ export const PlanCourseResponse = zod.object({
 });
 
 /**
+ * Allows PDF, DOCX and image MIME types. 10 MB max.
+ * @summary Get a signed URL to upload a source document for an intake answer.
+ */
+export const CreateIntakeUploadUrlParams = zod.object({
+  id: zod.coerce.string(),
+});
+
+export const CreateIntakeUploadUrlBody = zod.object({
+  contentType: zod.string(),
+  size: zod.number(),
+  name: zod.string().optional(),
+});
+
+export const CreateIntakeUploadUrlResponse = zod.object({
+  uploadURL: zod.string(),
+  src: zod.string(),
+});
+
+/**
+ * @summary Verify a completed intake upload and assign ACL ownership.
+ */
+export const FinalizeIntakeUploadParams = zod.object({
+  id: zod.coerce.string(),
+});
+
+export const FinalizeIntakeUploadBody = zod.object({
+  src: zod.string(),
+});
+
+export const FinalizeIntakeUploadResponse = zod.object({
+  src: zod.string(),
+  ok: zod.boolean(),
+  size: zod.number().optional(),
+  contentType: zod.string().optional(),
+});
+
+/**
  * Public endpoint — no authentication required. Used for learner preview share-links.
  * @summary Get course by ID with full outline
  */
@@ -173,6 +289,7 @@ export const GetCourseResponse = zod
     description: zod.string().nullish(),
     status: zod.enum([
       "draft",
+      "awaiting_intake",
       "planning",
       "generating",
       "review",
@@ -237,6 +354,7 @@ export const UpdateCourseResponse = zod.object({
   description: zod.string().nullish(),
   status: zod.enum([
     "draft",
+    "awaiting_intake",
     "planning",
     "generating",
     "review",

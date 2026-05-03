@@ -11,6 +11,7 @@ export type CourseWithModulesStatus =
 
 export const CourseWithModulesStatus = {
   draft: "draft",
+  awaiting_intake: "awaiting_intake",
   planning: "planning",
   generating: "generating",
   review: "review",

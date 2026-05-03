@@ -10,6 +10,7 @@ export type CourseStatus = (typeof CourseStatus)[keyof typeof CourseStatus];
 
 export const CourseStatus = {
   draft: "draft",
+  awaiting_intake: "awaiting_intake",
   planning: "planning",
   generating: "generating",
   review: "review",
