@@ -70,6 +70,21 @@ export default function Intake() {
 
   const requiredId = useMemo(() => questions.find((q) => q.required)?.id, [questions]);
 
+  const submitAnswers = (payload: Record<string, unknown>) => {
+    submit.mutate(
+      { id: courseId, data: { answers: payload } },
+      {
+        onSuccess: () => setLocation(`/course/${courseId}/plan`),
+        onError: (err: unknown) =>
+          toast({
+            title: "Failed to start course planning",
+            description: err instanceof Error ? err.message : "Unknown error",
+            variant: "destructive",
+          }),
+      },
+    );
+  };
+
   const handleSubmit = () => {
     if (requiredId) {
       const v = answers[requiredId];
@@ -84,18 +99,18 @@ export default function Intake() {
         return;
       }
     }
-    submit.mutate(
-      { id: courseId, data: { answers: answers as Record<string, unknown> } },
-      {
-        onSuccess: () => setLocation(`/course/${courseId}/plan`),
-        onError: (err: unknown) =>
-          toast({
-            title: "Failed to start course planning",
-            description: err instanceof Error ? err.message : "Unknown error",
-            variant: "destructive",
-          }),
-      },
-    );
+    submitAnswers(answers as Record<string, unknown>);
+  };
+
+  // Task #77 — power users with a detailed prompt may want to skip the
+  // questionnaire entirely. We mark every question as "decide for me" so
+  // the planner gets the same structured DECIDE_FOR_ME signal it would
+  // get from explicit per-field opt-outs (rather than a bare {} which the
+  // server would render as "(no answer)" for required fields).
+  const handleSkip = () => {
+    const skipPayload: Record<string, unknown> = {};
+    for (const q of questions) skipPayload[q.id] = { decideForMe: true };
+    submitAnswers(skipPayload);
   };
 
   return (
@@ -150,7 +165,7 @@ export default function Intake() {
               />
             ))}
 
-            <div className="pt-2 border-t">
+            <div className="pt-2 border-t space-y-3">
               <Button
                 type="submit"
                 size="lg"
@@ -165,7 +180,19 @@ export default function Intake() {
                 )}
                 {submit.isPending ? "Generating Plan…" : "Generate Course Plan"}
               </Button>
-              <p className="text-xs text-muted-foreground text-center mt-3">
+              <Button
+                type="button"
+                variant="ghost"
+                size="default"
+                onClick={handleSkip}
+                disabled={submit.isPending}
+                className="w-full gap-2 text-muted-foreground hover:text-foreground border border-dashed border-border hover:border-primary/40 hover:bg-primary/5"
+                data-testid="button-skip-intake"
+              >
+                <Wand2 className="w-4 h-4" />
+                Skip — let AI decide everything
+              </Button>
+              <p className="text-xs text-muted-foreground text-center">
                 You can keep refining the plan after it's generated.
               </p>
             </div>
