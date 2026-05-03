@@ -103,15 +103,10 @@ export default function Intake() {
   };
 
   // Task #77 — power users with a detailed prompt may want to skip the
-  // questionnaire entirely. We mark every question as "decide for me" so
-  // the planner gets the same structured DECIDE_FOR_ME signal it would
-  // get from explicit per-field opt-outs (rather than a bare {} which the
-  // server would render as "(no answer)" for required fields).
-  const handleSkip = () => {
-    const skipPayload: Record<string, unknown> = {};
-    for (const q of questions) skipPayload[q.id] = { decideForMe: true };
-    submitAnswers(skipPayload);
-  };
+  // questionnaire entirely. We submit an empty answers map; the server
+  // detects `{}` and tells the planner to decide every field itself
+  // (see buildPlanningPromptFromIntake in api-server).
+  const handleSkip = () => submitAnswers({});
 
   return (
     <div className="min-h-screen bg-surface">

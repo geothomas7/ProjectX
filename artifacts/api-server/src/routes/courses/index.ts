@@ -167,10 +167,13 @@ router.post("/courses/:id/intake/submit", requireAuth, enforceAiQuota, async (re
   const userId = (req as unknown as AuthReq).userId;
   const id = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
   const { answers } = req.body ?? {};
-  if (!answers || typeof answers !== "object") {
+  if (!answers || typeof answers !== "object" || Array.isArray(answers)) {
     res.status(400).json({ error: "answers object is required" });
     return;
   }
+  // An empty {} is allowed — Task #77's "Skip" button posts it to mean
+  // "decide every field for me". Required-question validation is also
+  // bypassed in that case (the planner takes over).
 
   const [course] = await db.select().from(coursesTable).where(and(eq(coursesTable.id, id), eq(coursesTable.userId, userId)));
   if (!course) {
@@ -327,9 +330,26 @@ function buildPlanningPromptFromIntake(
   questions: IntakeQuestion[],
   answers: Record<string, unknown>,
 ): string {
+  // Task #77 — when the user clicks "Skip — let AI decide everything" the
+  // client posts {} as the answers map. Treat that as an explicit blanket
+  // delegation: list the questions we WOULD have asked so the planner
+  // knows what dimensions it has to make a call on, and instruct it to
+  // decide every field itself.
+  const isSkipped = Object.keys(answers).length === 0;
   const lines: string[] = [];
   lines.push(`Original prompt:\n"${originalPrompt}"`);
   lines.push("");
+  if (isSkipped) {
+    lines.push(
+      "The user chose to SKIP the intake questionnaire. Treat every field below as decide_for_me: true and pick sensible defaults for each based on the original prompt. Call out the choices you made in the plan description so the user can override them later.",
+    );
+    lines.push("");
+    lines.push("Fields the user delegated to you:");
+    for (const q of questions) {
+      lines.push(`- ${q.label}  (decide_for_me: true)`);
+    }
+    return lines.join("\n");
+  }
   lines.push("Intake answers (the user filled in a structured questionnaire):");
   for (const q of questions) {
     const a = answers[q.id];
