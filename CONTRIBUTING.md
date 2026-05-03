@@ -32,11 +32,14 @@ Run from the repo root.
 # Install everything
 pnpm install
 
-# Type-check the whole monorepo
-pnpm -r typecheck
+# Type-check the whole monorepo (libs + artifacts + scripts)
+pnpm run typecheck
 
-# Run tests
-pnpm -r test
+# Build everything (runs typecheck first, then per-package build)
+pnpm run build
+
+# Run tests (unit then Playwright e2e)
+pnpm run test
 
 # Push schema changes to the connected Postgres
 pnpm --filter @workspace/db push
@@ -47,6 +50,17 @@ pnpm --filter @workspace/db migrate
 # Regenerate the API client + Zod schemas from the OpenAPI spec
 pnpm --filter @workspace/api-spec codegen
 ```
+
+### Pre-commit checklist
+
+Before pushing to GitHub (or merging an Agent task), run these from the repo root. CI does not exist yet — this is the only safety net.
+
+- [ ] `pnpm run typecheck` — must pass with zero errors.
+- [ ] `pnpm run build` — must succeed end-to-end (this also re-runs typecheck).
+- [ ] If you edited the OpenAPI spec: `pnpm --filter @workspace/api-spec codegen` and commit the regenerated files.
+- [ ] If you edited `lib/db/src/schema/`: `pnpm --filter @workspace/db push` against your local DB to confirm it applies cleanly.
+- [ ] If you added or renamed an env var: it's documented in `.env.example`.
+- [ ] If you changed architecture, dependencies, or a major feature surface: `replit.md` is updated in the same commit.
 
 To run a single artifact during local dev, see the **Run it locally** section of the README — every artifact requires `PORT` and `BASE_PATH` on its command line.
 
@@ -121,6 +135,10 @@ docs: expand README run-it-locally section
 If a commit changes architecture, dependencies, or a major feature surface, **also update `replit.md`** in the same commit so the Agent's project memory stays accurate.
 
 ---
+
+## A note on auth (Clerk vs Replit Auth)
+
+Two auth skills exist in `.local/skills/`: `clerk-auth` and `replit-auth`. **CourseAI uses Clerk today** — `@clerk/express` on the API server, `@clerk/react` in the course-builder UI, and the Clerk-themed sign-in surfaces in `App.tsx`. If you're adding or modifying anything auth-related (sign-in, sign-up, session resolution, social providers, `is_admin` gating), open the **`clerk-auth`** skill, not `replit-auth`. The `replit-auth` skill is only relevant if a future task explicitly migrates off Clerk back to Sign-in-with-Replit, which is not on the roadmap.
 
 ## Things to be careful with
 

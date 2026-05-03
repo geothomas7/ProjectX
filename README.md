@@ -25,7 +25,7 @@ This is a **pnpm monorepo**. Workspaces are configured in [`pnpm-workspace.yaml`
 |---|---|---|
 | `artifacts/course-builder` | The author-facing web app. React 19 + Vite, Wouter routing, TanStack Query, shadcn/ui on Tailwind 4. Sign-in via Clerk. | assigned by Replit |
 | `artifacts/api-server` | The backend. Express 5, Drizzle ORM on Postgres, Clerk session auth, Stripe billing, SCORM 1.2 export, image uploads to Replit Object Storage. | assigned by Replit |
-| `artifacts/agent-x` | Internal AI gateway. Every LLM call from `api-server` goes here. Today it routes to OpenRouter via the Replit AI Integrations proxy. Routing rules live in `artifacts/agent-x/src/lib/router.ts`. | `9000` |
+| `artifacts/agent-x` | Internal AI gateway. Every LLM call from `api-server` goes here. The router (`artifacts/agent-x/src/lib/router.ts`) chooses between **OpenAI direct** and **OpenRouter** per request — text generation routes to Anthropic Claude (claude-sonnet-4-5) via OpenRouter, image generation routes to **OpenAI `gpt-image-1`** directly. Both keys reach the gateway via the Replit AI Integrations proxy. | `9000` |
 | `artifacts/scorm-converter` | Standalone "Free SCORM Converter" web app — separate marketing-style tool, shares no auth with the main builder. | assigned by Replit |
 | `artifacts/mockup-sandbox` | Vite preview server used only on the design canvas to iframe individual UI components. Not part of the product. | assigned by Replit |
 
@@ -76,10 +76,25 @@ Use this section if you've cloned the repo from GitHub onto a laptop and want it
 pnpm install
 
 # 2. Copy the env template and fill it in
-cp .env.example .env
-# Open .env in any editor and set at least:
-#   DATABASE_URL, CLERK_SECRET_KEY, VITE_CLERK_PUBLISHABLE_KEY,
-#   PORT (per service — see below), BASE_PATH (per service — see below)
+cp .env.example .env.local
+# Open .env.local in any editor. Walk top-to-bottom through .env.example
+# and fill in real values for everything NOT flagged "Replit-only".
+# At minimum, you need:
+#   [x] DATABASE_URL              — your Postgres connection string
+#   [x] CLERK_SECRET_KEY          — Clerk Dashboard → API Keys
+#   [x] VITE_CLERK_PUBLISHABLE_KEY — Clerk Dashboard → API Keys
+#   [x] AGENT_X_INTERNAL_TOKEN    — any random string; same value
+#                                   on api-server and agent-x
+#   [x] OWNER_EMAIL               — your email; auto-promoted to admin
+#   [x] SCORM_ADMIN_TOKEN, SCORM_DOWNLOAD_SECRET, SESSION_SECRET
+#                                  — `openssl rand -hex 32` for each
+# Optional (only if you're testing that area):
+#   [ ] AI_INTEGRATIONS_OPENROUTER_*  — for AI text generation
+#   [ ] AI_INTEGRATIONS_OPENAI_*      — for AI image generation (gpt-image-1)
+#   [ ] STRIPE_WEBHOOK_SECRET         — for billing flows
+#   [ ] RESEND_API_KEY, RESEND_FROM   — only if you want real emails
+#   [ ] PUBLIC_OBJECT_SEARCH_PATHS, PRIVATE_OBJECT_DIR — see "Known
+#                                       limitations locally" below
 
 # 3. Push the database schema
 pnpm --filter @workspace/db push
@@ -114,6 +129,31 @@ If a startup error mentions `PORT environment variable is required` or `BASE_PAT
 - API server: `curl http://localhost:8080/api/healthz` → `200 OK`.
 - Course builder: open `http://localhost:5173`, click sign-in, complete the Clerk flow.
 - Generate a course end-to-end → confirms Agent X + the Postgres connection work.
+
+### How the local app talks to itself
+
+Inside Replit, every artifact sits behind a path-based proxy (`/`, `/agent-x`, `/scorm-converter`, etc.) and the browser only ever talks to one host. **Locally you do not have that proxy.** Each service is a separate HTTP server on its own port, and the browser talks to all of them directly.
+
+What that means in practice:
+
+- The course-builder UI builds API URLs from Vite's `import.meta.env.BASE_URL` (which is whatever you set `BASE_PATH` to). For local dev, **set `BASE_PATH=/` for `course-builder`** so the UI calls `http://localhost:5173/api/...` and you can stand up a simple proxy or run the API on the same port via a dev rewrite. The simplest local setup is to leave `BASE_PATH=/` everywhere and add a tiny `vite.config` proxy entry that forwards `/api` to `http://localhost:8080` — or just point the browser at the API directly when debugging single endpoints with `curl`.
+- `api-server` reaches Agent X using `AGENT_X_BASE_URL` (default `http://127.0.0.1:9000/agent-x`). Agent X mounts its routes under `/agent-x`, so **don't drop the `/agent-x` suffix** when you set this — it's not optional.
+- `BASE_PATH` ends up as Vite's build `base`, so changing it also changes asset URLs (`/agent-x/assets/...`). If you change `BASE_PATH` mid-session, restart the Vite dev server or you'll get 404s on chunks.
+- CORS: in dev, both Vite servers allow all hosts (`server.allowedHosts: true` in `vite.config.ts`), so you don't need to whitelist anything yourself.
+
+### Known limitations locally
+
+Some things only work cleanly inside the Replit dev workspace. If you hit one of these locally, it's expected — don't spend time debugging it:
+
+| Feature | What happens locally | Why / workaround |
+|---|---|---|
+| **Image uploads + AI image generation + SCORM download URLs** | Returns errors or 404s unless you point at an actual storage backend. | The api-server uses `@replit/object-storage`, which talks to a Replit-only sidecar at `http://127.0.0.1:1106`. Off Replit, that host doesn't exist. Workaround: stand up an S3-compatible backend (e.g. MinIO) and replace `objectStorage.ts` — see `MIGRATION.md` §5. For most support repros, skip uploads. |
+| **Stripe billing webhooks** | Subscription state won't flip after checkout because Stripe can't reach `http://localhost`. | Use the Stripe CLI: `stripe listen --forward-to localhost:8080/api/webhooks/stripe`, copy the webhook signing secret it prints into `STRIPE_WEBHOOK_SECRET`. |
+| **Stripe credentials via Replit Connector** | `api-server` logs a Stripe init warning at boot. | Set `STRIPE_SECRET_KEY` directly in `.env.local`; the connector lookup short-circuits when missing and surfaces a clear error at request time on billing routes. |
+| **AI text/image generation** | Fails unless you provide AI Integrations env vars. | The Replit AI Integrations proxy isn't reachable off Replit. Set `AI_INTEGRATIONS_OPENROUTER_*` to a real OpenRouter key + `https://openrouter.ai/api/v1`, and `AI_INTEGRATIONS_OPENAI_*` to a real OpenAI key + `https://api.openai.com/v1`. |
+| **Email (Resend)** | In `NODE_ENV=development` the api-server **stubs** sending and logs the email body to stdout. | Intentional — search the api-server logs for the email contents during a flow you're testing. |
+| **Replit-only env vars** (`REPLIT_DOMAINS`, `REPL_ID`, `REPLIT_CONNECTORS_HOSTNAME`, etc.) | Either ignored or treated as "feature off". | Documented in `.env.example` with the "Replit-only" tag — leave blank locally. |
+| **Cross-artifact path routing** (`/agent-x`, `/scorm-converter`) | No automatic mounting — each artifact is its own server. | See "How the local app talks to itself" above. |
 
 ### Troubleshooting
 
