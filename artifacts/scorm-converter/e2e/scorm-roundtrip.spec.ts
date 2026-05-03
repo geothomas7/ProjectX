@@ -10,7 +10,9 @@ import JSZip from "jszip";
  * and asserts the imsmanifest.xml is well-formed.
  *
  * Requires:
- *   - BASE_URL pointing at a running api-server (or its proxy).
+ *   - API_BASE_URL pointing at a running api-server (falls back to
+ *     BASE_URL only when API_BASE_URL is unset, for single-host
+ *     local dev where a proxy forwards /api to the api-server).
  *   - SCORM_FIXTURE_PPTX path to a small (<1 MB) .pptx on disk.
  *
  * Optional:
@@ -21,12 +23,17 @@ import JSZip from "jszip";
  *     so the spec can run without an external paid account.
  */
 
-const enabled = !!(process.env.BASE_URL && process.env.SCORM_FIXTURE_PPTX);
-test.skip(!enabled, "Set BASE_URL and SCORM_FIXTURE_PPTX to run the SCORM round-trip");
+const apiBase = process.env.API_BASE_URL || process.env.BASE_URL;
+const enabled = !!(apiBase && process.env.SCORM_FIXTURE_PPTX);
+test.skip(!enabled, "Set API_BASE_URL (or BASE_URL) and SCORM_FIXTURE_PPTX to run the SCORM round-trip");
 
-test("upload → process → download → manifest parses", async ({ request }) => {
+test("upload → process → download → manifest parses", async ({ playwright }) => {
   const fixturePath = process.env.SCORM_FIXTURE_PPTX!;
   const fixture = await readFile(fixturePath);
+  // Use a request context pinned to API_BASE_URL so that course-builder
+  // and api-server can be deployed at different hosts in CI. The shared
+  // playwright `baseURL` (set to BASE_URL) targets the web app.
+  const request = await playwright.request.newContext({ baseURL: apiBase });
 
   // 1. Create the job — server responds with a presigned upload URL.
   const create = await request.post("/api/scorm/jobs", {
@@ -103,7 +110,7 @@ test("upload → process → download → manifest parses", async ({ request }) 
  * we can get short of running the package in an actual LMS.
  */
 const cloudEnabled = !!(
-  process.env.BASE_URL &&
+  apiBase &&
   process.env.SCORM_FIXTURE_PPTX &&
   process.env.SCORM_CLOUD_API_KEY &&
   process.env.SCORM_CLOUD_APP_ID

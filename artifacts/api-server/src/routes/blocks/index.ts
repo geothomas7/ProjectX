@@ -144,9 +144,15 @@ router.post("/blocks/:blockId/move", requireAuth, async (req, res): Promise<void
   // the desired final order and densely renumber every block (0..n-1) so that
   // concurrent reorders cannot leave duplicate or sparse sort_order values.
   await db.transaction(async (tx) => {
+    // SELECT ... FOR UPDATE the entire page's blocks so concurrent
+    // /move requests serialize on this page. Without the row lock,
+    // two READ COMMITTED txns can read the same `allBlocks` snapshot
+    // and produce duplicate sort_order values (regression caught by
+    // src/integration/blockReorderConcurrency.integration.test.ts).
     const allBlocks = await tx.select().from(blocksTable)
       .where(eq(blocksTable.pageId, block.pageId))
-      .orderBy(asc(blocksTable.sortOrder));
+      .orderBy(asc(blocksTable.sortOrder))
+      .for("update");
     // Pure index-math is delegated to lib/blocks/reorder so the dense
     // 0..n-1 invariant is unit-tested independently of the DB layer
     // (regression for Task #14 — concurrent reorders must never leave

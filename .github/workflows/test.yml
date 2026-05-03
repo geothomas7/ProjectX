@@ -23,6 +23,11 @@ jobs:
 
       - run: pnpm install --frozen-lockfile=false
 
+      # Static type-check across libs + every artifact. Runs BEFORE
+      # the test suite so a typing regression fails fast and doesn't
+      # waste a Playwright browser install.
+      - run: pnpm typecheck
+
       # Vitest unit suites in every artifact (api-server, agent-x,
       # course-builder, scorm-converter). Tests that need DATABASE_URL
       # gate themselves with `test.skipIf` so this works without
