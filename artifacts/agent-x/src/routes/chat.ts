@@ -103,6 +103,13 @@ function estimateInputTokens(messages: ChatMessage[]): number {
   return Math.max(1, Math.ceil(totalCharsIn(messages) / 4));
 }
 
+/**
+ * Task types /v1/chat refuses to handle: they belong on dedicated endpoints
+ * and accepting them here would waste a routing call and return a confusing
+ * 502 from the chat provider lookup.
+ */
+const NON_CHAT_TASKS: ReadonlySet<TaskType> = new Set(["embed", "image.generate"]);
+
 /** POST /v1/chat — non-streaming chat completion. */
 router.post("/v1/chat", async (req: Request, res: Response) => {
   const parsed = ChatBody.safeParse(req.body);
@@ -111,6 +118,20 @@ router.post("/v1/chat", async (req: Request, res: Response) => {
     return;
   }
   const body = parsed.data;
+  if (body.taskType && NON_CHAT_TASKS.has(body.taskType)) {
+    if (body.taskType === "embed") {
+      res.status(400).json({
+        error: "wrong_endpoint",
+        message: "Use POST /v1/embed for embedding tasks.",
+      });
+    } else {
+      res.status(501).json({
+        error: "not_implemented",
+        message: "image.generate is not implemented in Agent X yet.",
+      });
+    }
+    return;
+  }
   const messages = buildMessages(body);
   const promptForRouting = messages.map((m) => m.content).join("\n").slice(0, 4000);
 
@@ -188,6 +209,20 @@ router.post("/v1/chat/stream", async (req: Request, res: Response) => {
     return;
   }
   const body = parsed.data;
+  if (body.taskType && NON_CHAT_TASKS.has(body.taskType)) {
+    if (body.taskType === "embed") {
+      res.status(400).json({
+        error: "wrong_endpoint",
+        message: "Use POST /v1/embed for embedding tasks.",
+      });
+    } else {
+      res.status(501).json({
+        error: "not_implemented",
+        message: "image.generate is not implemented in Agent X yet.",
+      });
+    }
+    return;
+  }
   const messages = buildMessages(body);
   const promptForRouting = messages.map((m) => m.content).join("\n").slice(0, 4000);
 

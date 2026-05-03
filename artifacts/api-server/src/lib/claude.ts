@@ -5,7 +5,8 @@ import { runTask } from "./aiGateway";
  * Course-builder AI calls. Every call here is a thin wrapper that
  * builds the prompt and parses the response — the actual model call,
  * routing, metering, and usage logging live in aiGateway.ts. To switch
- * a task to a different model, edit aiRouter.ts (no changes needed here).
+ * a task to a different model, edit artifacts/agent-x/src/lib/router.ts
+ * (no changes needed here — api-server only speaks HTTP to Agent X).
  */
 
 /**
